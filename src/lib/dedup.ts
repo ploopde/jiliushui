@@ -9,6 +9,7 @@ export interface DedupCandidate {
   source: Exclude<EntrySource, 'recurring'>;
   note: string;
   rawText: string;
+  _dedupKey?: string;
 }
 
 const AUTO_SOURCES = new Set<string>(['sms', 'bank', 'wechat', 'alipay', 'receipt']);
@@ -47,6 +48,7 @@ export function isLikelyDuplicatePair(
     title: string;
     note?: string;
     rawText?: string;
+    _dedupKey?: string;
   },
   b: {
     type: 'income' | 'expense';
@@ -56,6 +58,7 @@ export function isLikelyDuplicatePair(
     title: string;
     note?: string;
     rawText?: string;
+    _dedupKey?: string;
   }
 ): boolean {
   if (a.date !== b.date) return false;
@@ -81,7 +84,10 @@ export function isLikelyDuplicatePair(
     return false;
   }
 
-  // Do NOT merge if both records carry DIFFERENT running balances from a bank statement
+  // Do NOT merge if both records carry DIFFERENT internal balance/row keys (or legacy balance text)
+  if (a._dedupKey && b._dedupKey && a._dedupKey !== b._dedupKey) {
+    return false;
+  }
   const balRe = /余额\s*[:：]?\s*[¥￥]?\s*([\d,]+(?:\.\d{1,2})?)/;
   const balA = `${a.rawText || ''} ${a.note || ''}`.match(balRe)?.[1];
   const balB = `${b.rawText || ''} ${b.note || ''}`.match(balRe)?.[1];

@@ -14,6 +14,7 @@ export interface LocalParsedDraft {
   member: string;
   scope: LedgerScope;
   ledger: string;
+  _dedupKey?: string;
 }
 
 const BANK_NAME_RE =
@@ -249,6 +250,47 @@ function parseBankStatementAmountFromSegment(seg: string): {
   return null;
 }
 
+function stripBalanceText(s: string): string {
+  return s
+    .replace(/(?:活期|可用|当前|账户)?余额\s*(?:为|人民币|RMB)?\s*[:：]?\s*[¥￥]?\s*[\d,]+(?:\.\d{1,2})?\s*元?/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function truncateByVisualChars(s: string, maxUnits = 10): string {
+  let units = 0;
+  let out = '';
+  for (const ch of s) {
+    const cost = /[\u2E80-\u9FFF\uF900-\uFAFF]/.test(ch) ? 1 : 0.5;
+    if (units + cost > maxUnits) break;
+    out += ch;
+    units += cost;
+  }
+  return out.trim();
+}
+
+function simplifyUnitTitle(rawTitle: string): string {
+  let t = rawTitle
+    .replace(/(?:\.{2,}|…+)$/g, '')
+    .replace(/^[-—:：\s]+/, '')
+    .trim();
+
+  // Strip/simplify Chinese military & armed police prefixes per user request
+  if (/^中国人民武装警察部队/.test(t)) {
+    const rest = t.replace(/^中国人民武装警察部队/, '').trim();
+    t = rest ? `武警${rest}` : '武警';
+  } else if (/^中国人民武装警察/.test(t)) {
+    const rest = t.replace(/^中国人民武装警察/, '').replace(/^部队/, '').trim();
+    t = rest ? `武警${rest}` : '武警';
+  } else if (/^中国人民解放军/.test(t)) {
+    const rest = t.replace(/^中国人民解放军/, '').trim();
+    t = rest || '单位入账';
+  }
+
+  // Keep up to 10 Chinese characters (ASCII counts as half-width)
+  return truncateByVisualChars(t, 10);
+}
+
 function cleanCounterpartyTitle(parts: string[], bankTag: string, category: string): string {
   const cleaned = parts
     .map((p) => stripColorTags(p).trim())
@@ -259,11 +301,8 @@ function cleanCounterpartyTitle(parts: string[], bankTag: string, category: stri
 
   const specific = cleaned.filter((p) => !CHANNEL_PREFIX_RE.test(p));
   const picked = specific[specific.length - 1] || specific[0] || cleaned[cleaned.length - 1] || '';
-  const trimmed = picked
-    .replace(/(?:\.{2,}|…+)$/g, '')
-    .replace(/^[-—:：\s]+/, '')
-    .trim();
-  if (trimmed.length >= 2) return trimmed.slice(0, 32);
+  const simplified = simplifyUnitTitle(picked);
+  if (simplified.length >= 1 && picked.trim().length >= 2) return simplified;
   return bankTag ? `${bankTag}${category}` : category;
 }
 
@@ -542,17 +581,17 @@ function parseBankStatementScreenshot(
     const noteParts: string[] = [];
     if (bankTag) noteParts.push(cardTail ? `${bankTag}(${cardTail})` : bankTag);
     else noteParts.push('银行截图识别');
-    if (row.balance !== null) {
-      noteParts.push(`余额 ${row.balance.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
-    }
     if (channelLabel) noteParts.push(channelLabel);
-    if (verifiedByBalance) noteParts.push('余额差已校验');
 
     let confidence = 0.84;
     if (verifiedByBalance || row.explicitSign !== null) confidence += 0.1;
     else if (row.colorHint !== null) confidence += 0.06;
     if (title !== category) confidence += 0.03;
     confidence = Math.min(0.98, Math.round(confidence * 100) / 100);
+
+    // Strip ALL balance data from displayed note & rawText, keeping balance only in internal _dedupKey
+    const safeRawLine = stripBalanceText(row.rawLine).slice(0, 600);
+    const dedupKey = row.balance !== null ? `bal:${row.balance.toFixed(2)}` : `row:${i}`;
 
     drafts.push({
       type,
@@ -562,11 +601,12 @@ function parseBankStatementScreenshot(
       date,
       source: 'bank',
       note: noteParts.join(' · ').slice(0, 300),
-      rawText: row.rawLine.slice(0, 600),
+      rawText: safeRawLine,
       confidence,
       member,
       scope: 'public',
       ledger: defaultLedger || '日常家庭账',
+      _dedupKey: dedupKey,
     });
   }
 
@@ -644,7 +684,7 @@ export function parseNotificationsLocally(
       date,
       source,
       note: noteParts.join(' · ').slice(0, 300),
-      rawText: seg.slice(0, 600),
+      rawText: stripBalanceText(seg).slice(0, 600),
       confidence,
       member,
       scope: 'public',
@@ -747,11 +787,11 @@ function extractReceiptMerchant(lines: string[], category: string, bankTag: stri
     if (labelMatch) {
       const inline = (labelMatch[1] || '').trim();
       if (inline.length >= 2 && inline.length <= 28 && !RECEIPT_BOILERPLATE_RE.test(inline)) {
-        return inline;
+        return simplifyUnitTitle(inline);
       }
       const next = stripColorTags(lines[i + 1] || '').trim();
       if (next.length >= 2 && next.length <= 28 && !RECEIPT_BOILERPLATE_RE.test(next)) {
-        return next;
+        return simplifyUnitTitle(next);
       }
     }
   }

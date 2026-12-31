@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   BellRing,
@@ -30,6 +30,8 @@ interface TransactionListViewProps {
   pendingCount: number;
   settings: HouseholdSettings;
   selectedMonth: string;
+  initialSearch?: string;
+  onClearInitialSearch?: () => void;
   onChangeMonth: (nextMonth: string) => void;
   onAddNew: () => void;
   onEdit: (tx: TransactionRecord) => void;
@@ -53,6 +55,8 @@ export function TransactionListView({
   pendingCount,
   settings,
   selectedMonth,
+  initialSearch,
+  onClearInitialSearch,
   onChangeMonth,
   onAddNew,
   onEdit,
@@ -63,7 +67,13 @@ export function TransactionListView({
   onPostRecurring,
   onSeedDemo,
 }: TransactionListViewProps) {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch || '');
+  useEffect(() => {
+    if (initialSearch !== undefined && initialSearch !== '') {
+      setSearch(initialSearch);
+      onClearInitialSearch?.();
+    }
+  }, [initialSearch, onClearInitialSearch]);
   const [typeFilter, setTypeFilter] = useState<'all' | EntryType>('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [memberFilter, setMemberFilter] = useState('all');
@@ -639,7 +649,7 @@ export function TransactionListView({
                                 <span aria-hidden="true">·</span>
                                 <span>{item.member}</span>
                                 <span aria-hidden="true">·</span>
-                                <span>{item.scope === 'public' ? '公账' : '私账'}</span>
+                                <span>{item.scope === 'public' ? '家庭共同' : '个人自用'}</span>
                                 <span aria-hidden="true">·</span>
                                 <span>{SOURCE_LABELS[item.source] || item.source}</span>
                                 {item.ledger !== settings.ledgers[0] && (

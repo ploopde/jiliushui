@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.4.0';
-export const APP_VERSION_CODE = 10400;
-export const APP_SEMVER = '1.4.0';
+export const APP_VERSION = 'v1.5.0';
+export const APP_VERSION_CODE = 10500;
+export const APP_SEMVER = '1.5.0';
 export const APP_BUILD_DATE = '2026-12-31';
 
 export interface VersionEntry {
@@ -11,6 +11,17 @@ export interface VersionEntry {
 }
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.5.0',
+    date: '2026-12-31',
+    title: '全新首页与桌面图标、多人AA清账、截图单位名简化',
+    notes: [
+      '全新设计桌面应用图标（深翡翠绿屋檐流水徽标），彻底替换默认蓝色图标，同时全新改版首页：顶部搜索与快捷操作栏 + 4×2 宫格常用功能 + 清爽当月结余卡',
+      '将容易混淆的“公账/私账”改为清晰的“家庭共同/个人自用”并优化两行排版不再截断文字',
+      '新增“AA清账”专区：支持多人出行/聚餐建活动、记录谁垫付谁平摊、自动计算最少转账笔数的清账方案，并支持一键复制清账单到微信群',
+      '截图识别不再在备注或原文中写入“余额”数据；事项名称扩至 10 个中文字，自动去掉“中国人民解放军”前缀并将“中国人民武装警察部队”简化为“武警”',
+    ],
+  },
   {
     version: 'v1.4.0',
     date: '2026-12-31',

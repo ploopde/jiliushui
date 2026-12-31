@@ -17,13 +17,14 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
-  BarChart3,
   BookOpen,
+  ChevronLeft,
   Eye,
   EyeOff,
-  Inbox,
+  Home,
   Plus,
   Settings,
+  Users,
 } from 'lucide-react';
 import {
   auth,
@@ -58,11 +59,19 @@ import { buildDemoSeedData, FAMILY_TYPE_OPTIONS } from './constants';
 import { currentMonthKey, sanitizeId, todayIso } from './lib/format';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { WelcomeScreen } from './components/WelcomeScreen';
+import { HomeView } from './components/HomeView';
 import { TransactionListView } from './components/TransactionListView';
+import { GroupSplitView } from './components/GroupSplitView';
 import { PendingInboxView } from './components/PendingInboxView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { SettingsView } from './components/SettingsView';
 import { LedgerEntrySheet } from './components/LedgerEntrySheet';
+import {
+  AAGroup,
+  calculateAASettlement,
+  loadAAGroups,
+  saveAAGroups,
+} from './lib/aaSettlement';
 import { APP_VERSION } from './version';
 
 function makeDefaultSettings(uid: string): HouseholdSettings {
@@ -98,8 +107,24 @@ function LedgerApp() {
   const [user, setUser] = useState<User | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const [tab, setTab] = useState<AppTab>('ledger');
+  const [tab, setTab] = useState<AppTab>('home');
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthKey());
+  const [ledgerSearchSeed, setLedgerSearchSeed] = useState<string>('');
+  const [pendingAutoLaunch, setPendingAutoLaunch] = useState<'camera' | 'photos' | null>(null);
+
+  const [aaGroups, setAAGroups] = useState<AAGroup[]>(() => loadAAGroups());
+  useEffect(() => {
+    saveAAGroups(aaGroups);
+  }, [aaGroups]);
+
+  const aaUnsettledCount = useMemo(() => {
+    let count = 0;
+    for (const g of aaGroups) {
+      const s = calculateAASettlement(g);
+      count += s.transfers.filter((t) => !t.settled).length;
+    }
+    return count;
+  }, [aaGroups]);
 
   const [settings, setSettings] = useState<HouseholdSettings | null>(null);
   const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
@@ -993,109 +1018,182 @@ function LedgerApp() {
     );
   }
 
-  const navItems: Array<{ key: AppTab; label: string }> = [
-    { key: 'ledger', label: '流水明细' },
-    { key: 'pending', label: pendingItems.length > 0 ? `自动记账 (${pendingItems.length})` : '自动记账' },
-    { key: 'analytics', label: '统计复盘' },
-    { key: 'settings', label: '家庭设置' },
-  ];
+  const subTabTitle: Partial<Record<AppTab, string>> = {
+    ledger: '流水明细',
+    aa: 'AA清账',
+    pending: '自动记账',
+    analytics: '统计复盘',
+    settings: '家庭设置',
+  };
 
   return (
     <div className="min-h-screen bg-[#E6ECE5] text-[#16211C] flex justify-center">
       <div className="w-full max-w-[460px] min-h-screen bg-[#F4F6F3] flex flex-col relative sm:shadow-[0_0_48px_-12px_rgba(22,33,28,0.18)]">
-        <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-[#E5EAE4] no-print">
-          <div className="h-full px-4 flex items-center justify-between gap-4">
-            <button
-              type="button"
-              onClick={() => setTab('ledger')}
-              className="flex items-baseline gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <span className="text-lg font-bold tracking-tight text-[#16211C]">家流水</span>
-              <span className="text-[11px] font-medium text-[#6B7872] tabular-nums">{APP_VERSION}</span>
-            </button>
+        {tab !== 'home' && (
+          <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-[#E5EAE4] no-print">
+            <div className="h-full px-3 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-1 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setTab('home')}
+                  aria-label="返回首页"
+                  className="min-h-[40px] min-w-[36px] flex items-center justify-center rounded-xl text-[#3E4944] hover:bg-[#F1F4F0] cursor-pointer"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+                <span className="text-base font-bold tracking-tight text-[#16211C] truncate">
+                  {subTabTitle[tab] || '家流水'}
+                </span>
+              </div>
 
-            <button
-              type="button"
-              onClick={() => handleUpdateSettings({ hideAmounts: !activeSettings.hideAmounts })}
-              aria-label={activeSettings.hideAmounts ? '显示金额' : '隐藏金额'}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#5D6963] hover:bg-[#F1F4F0] cursor-pointer"
-            >
-              {activeSettings.hideAmounts ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-            </button>
-          </div>
-        </header>
+              <button
+                type="button"
+                onClick={() => handleUpdateSettings({ hideAmounts: !activeSettings.hideAmounts })}
+                aria-label={activeSettings.hideAmounts ? '显示金额' : '隐藏金额'}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#5D6963] hover:bg-[#F1F4F0] cursor-pointer"
+              >
+                {activeSettings.hideAmounts ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+              </button>
+            </div>
+          </header>
+        )}
 
         <main className="flex-1 w-full px-4 pt-4 pb-24">
-        {tab === 'ledger' && (
-          <TransactionListView
-            transactions={transactions}
-            recurring={recurring}
-            pendingCount={pendingItems.length}
-            settings={activeSettings}
-            selectedMonth={selectedMonth}
-            onChangeMonth={setSelectedMonth}
-            onAddNew={() => {
-              setEditingTx(null);
-              setSheetOpen(true);
-            }}
-            onEdit={(tx) => {
-              setEditingTx(tx);
-              setSheetOpen(true);
-            }}
-            onDelete={handleDeleteTransaction}
-            onBatchDelete={handleBatchDeleteTransactions}
-            onOpenPending={() => setTab('pending')}
-            onOpenAnalytics={() => setTab('analytics')}
-            onPostRecurring={handlePostRecurring}
-            onSeedDemo={handleSeedDemo}
-          />
-        )}
+          {tab === 'home' && (
+            <HomeView
+              transactions={transactions}
+              pendingCount={pendingItems.length}
+              aaGroupCount={aaGroups.length}
+              aaUnsettledCount={aaUnsettledCount}
+              settings={activeSettings}
+              selectedMonth={selectedMonth}
+              onChangeMonth={setSelectedMonth}
+              onToggleHideAmounts={() =>
+                handleUpdateSettings({ hideAmounts: !activeSettings.hideAmounts })
+              }
+              onSearchJump={(q) => {
+                setLedgerSearchSeed(q);
+                setTab('ledger');
+              }}
+              onAddNew={() => {
+                setEditingTx(null);
+                setSheetOpen(true);
+              }}
+              onEdit={(tx) => {
+                setEditingTx(tx);
+                setSheetOpen(true);
+              }}
+              onOpenLedger={() => setTab('ledger')}
+              onOpenPending={() => setTab('pending')}
+              onOpenAA={() => setTab('aa')}
+              onOpenAnalytics={() => setTab('analytics')}
+              onOpenSettings={() => setTab('settings')}
+              onQuickCamera={() => {
+                setPendingAutoLaunch('camera');
+                setTab('pending');
+              }}
+              onQuickGallery={() => {
+                setPendingAutoLaunch('photos');
+                setTab('pending');
+              }}
+              onSeedDemo={handleSeedDemo}
+            />
+          )}
 
-        {tab === 'pending' && (
-          <PendingInboxView
-            pendingItems={pendingItems}
-            transactions={transactions}
-            settings={activeSettings}
-            localMode={localMode}
-            onAddPendingItems={handleAddPendingItems}
-            onDirectPostItems={handleDirectPostItems}
-            onConfirmItem={handleConfirmPending}
-            onIgnoreItem={handleIgnorePending}
-            onDeleteTransaction={handleDeleteTransaction}
-            onBatchConfirmAll={handleBatchConfirmAll}
-          />
-        )}
+          {tab === 'ledger' && (
+            <TransactionListView
+              transactions={transactions}
+              recurring={recurring}
+              pendingCount={pendingItems.length}
+              settings={activeSettings}
+              selectedMonth={selectedMonth}
+              initialSearch={ledgerSearchSeed}
+              onClearInitialSearch={() => setLedgerSearchSeed('')}
+              onChangeMonth={setSelectedMonth}
+              onAddNew={() => {
+                setEditingTx(null);
+                setSheetOpen(true);
+              }}
+              onEdit={(tx) => {
+                setEditingTx(tx);
+                setSheetOpen(true);
+              }}
+              onDelete={handleDeleteTransaction}
+              onBatchDelete={handleBatchDeleteTransactions}
+              onOpenPending={() => setTab('pending')}
+              onOpenAnalytics={() => setTab('analytics')}
+              onPostRecurring={handlePostRecurring}
+              onSeedDemo={handleSeedDemo}
+            />
+          )}
 
-        {tab === 'analytics' && (
-          <AnalyticsView
-            transactions={transactions}
-            summaries={summaries}
-            settings={activeSettings}
-            localMode={localMode}
-            onSaveSummary={handleSaveSummary}
-          />
-        )}
+          {tab === 'aa' && (
+            <GroupSplitView
+              groups={aaGroups}
+              hideAmounts={activeSettings.hideAmounts}
+              onChangeGroups={setAAGroups}
+              onToast={showToast}
+            />
+          )}
 
-        {tab === 'settings' && (
-          <SettingsView
-            userEmail={localMode ? '本机离线存储（免费免登录）' : user?.email || ''}
-            userName={localMode ? activeSettings.householdName : user?.displayName || ''}
-            settings={activeSettings}
-            transactions={transactions}
-            recurring={recurring}
-            localMode={localMode}
-            onUpdateSettings={handleUpdateSettings}
-            onAddRecurring={handleAddRecurring}
-            onDeleteRecurring={handleDeleteRecurring}
-            onPostRecurring={handlePostRecurring}
-            onSeedDemo={handleSeedDemo}
-            onSignOut={handleSignOut}
-          />
-        )}
+          {tab === 'pending' && (
+            <PendingInboxView
+              pendingItems={pendingItems}
+              transactions={transactions}
+              settings={activeSettings}
+              localMode={localMode}
+              autoLaunchMode={pendingAutoLaunch}
+              onClearAutoLaunch={() => setPendingAutoLaunch(null)}
+              onAddPendingItems={handleAddPendingItems}
+              onDirectPostItems={handleDirectPostItems}
+              onConfirmItem={handleConfirmPending}
+              onIgnoreItem={handleIgnorePending}
+              onDeleteTransaction={handleDeleteTransaction}
+              onBatchConfirmAll={handleBatchConfirmAll}
+            />
+          )}
+
+          {tab === 'analytics' && (
+            <AnalyticsView
+              transactions={transactions}
+              summaries={summaries}
+              settings={activeSettings}
+              localMode={localMode}
+              onSaveSummary={handleSaveSummary}
+            />
+          )}
+
+          {tab === 'settings' && (
+            <SettingsView
+              userEmail={localMode ? '本机离线存储（免费免登录）' : user?.email || ''}
+              userName={localMode ? activeSettings.householdName : user?.displayName || ''}
+              settings={activeSettings}
+              transactions={transactions}
+              recurring={recurring}
+              localMode={localMode}
+              onUpdateSettings={handleUpdateSettings}
+              onAddRecurring={handleAddRecurring}
+              onDeleteRecurring={handleDeleteRecurring}
+              onPostRecurring={handlePostRecurring}
+              onSeedDemo={handleSeedDemo}
+              onSignOut={handleSignOut}
+            />
+          )}
         </main>
 
         <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] z-40 bg-white/95 backdrop-blur-md border-t border-[#E5EAE4] pb-safe no-print">
           <div className="grid grid-cols-5 items-center h-[60px]">
+            <button
+              type="button"
+              onClick={() => setTab('home')}
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap ${
+                tab === 'home' ? 'text-[#1B6B50]' : 'text-[#5D6963]'
+              }`}
+            >
+              <Home className="w-5 h-5" />
+              <span className="text-[11px] font-medium">首页</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setTab('ledger')}
@@ -1105,19 +1203,6 @@ function LedgerApp() {
             >
               <BookOpen className="w-5 h-5" />
               <span className="text-[11px] font-medium">流水</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setTab('pending')}
-              className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap ${
-                tab === 'pending' ? 'text-[#1B6B50]' : 'text-[#5D6963]'
-              }`}
-            >
-              <Inbox className="w-5 h-5" />
-              <span className="text-[11px] font-medium tabular-nums">
-                自动{pendingItems.length > 0 ? `(${pendingItems.length})` : ''}
-              </span>
             </button>
 
             <button
@@ -1136,13 +1221,15 @@ function LedgerApp() {
 
             <button
               type="button"
-              onClick={() => setTab('analytics')}
+              onClick={() => setTab('aa')}
               className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap ${
-                tab === 'analytics' ? 'text-[#1B6B50]' : 'text-[#5D6963]'
+                tab === 'aa' ? 'text-[#1B6B50]' : 'text-[#5D6963]'
               }`}
             >
-              <BarChart3 className="w-5 h-5" />
-              <span className="text-[11px] font-medium">统计</span>
+              <Users className="w-5 h-5" />
+              <span className="text-[11px] font-medium">
+                AA清账
+              </span>
             </button>
 
             <button

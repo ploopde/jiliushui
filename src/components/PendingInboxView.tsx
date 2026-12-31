@@ -70,6 +70,8 @@ interface PendingInboxViewProps {
   transactions: TransactionRecord[];
   settings: HouseholdSettings;
   localMode?: boolean;
+  autoLaunchMode?: 'camera' | 'photos' | null;
+  onClearAutoLaunch?: () => void;
   onAddPendingItems: (items: ParsedDraft[]) => Promise<void>;
   onDirectPostItems: (items: ParsedDraft[]) => Promise<void>;
   onConfirmItem: (item: PendingItemRecord, updates: Partial<PendingItemRecord>) => Promise<void>;
@@ -83,6 +85,8 @@ export function PendingInboxView({
   transactions,
   settings,
   localMode = false,
+  autoLaunchMode = null,
+  onClearAutoLaunch,
   onAddPendingItems,
   onDirectPostItems,
   onConfirmItem,
@@ -146,14 +150,19 @@ export function PendingInboxView({
     [transactions]
   );
 
-  const routeDrafts = async (drafts: ParsedDraft[], originLabel: string) => {
+  const routeDrafts = async (
+    drafts: Array<ParsedDraft & { _dedupKey?: string }>,
+    originLabel: string
+  ) => {
     const { unique, skipped } = deduplicateDrafts(drafts, pendingRef.current, txRef.current);
+    // Strip internal _dedupKey before persisting to localStorage / Firestore
+    const cleanUnique: ParsedDraft[] = unique.map(({ _dedupKey: _drop, ...rest }) => rest);
     const dedupNote =
       skipped > 0
         ? `（已自动拦截 ${skipped} 笔重复提醒，短信/银行动账同笔只记一次）`
         : '';
 
-    if (unique.length === 0) {
+    if (cleanUnique.length === 0) {
       setParseHint(
         skipped > 0
           ? `${originLabel}：已自动拦截 ${skipped} 笔重复通知（金额、日期与已有记录相同），未重复记账。`
@@ -163,8 +172,8 @@ export function PendingInboxView({
     }
 
     if (prefs.autoPostHighConfidence) {
-      const high = unique.filter((d) => d.confidence >= 0.9);
-      const low = unique.filter((d) => d.confidence < 0.9);
+      const high = cleanUnique.filter((d) => d.confidence >= 0.9);
+      const low = cleanUnique.filter((d) => d.confidence < 0.9);
       if (high.length > 0) await onDirectPostItems(high);
       if (low.length > 0) await onAddPendingItems(low);
       setParseHint(
@@ -173,8 +182,8 @@ export function PendingInboxView({
         }${dedupNote}。`
       );
     } else {
-      await onAddPendingItems(unique);
-      setParseHint(`${originLabel}：已识别 ${unique.length} 笔账单并加入待核实队列${dedupNote}。`);
+      await onAddPendingItems(cleanUnique);
+      setParseHint(`${originLabel}：已识别 ${cleanUnique.length} 笔账单并加入待核实队列${dedupNote}。`);
     }
   };
 
@@ -471,6 +480,18 @@ export function PendingInboxView({
     if (mode === 'camera') cameraInputRef.current?.click();
     else imageInputRef.current?.click();
   };
+
+  // Trigger camera or gallery automatically when launched from HomeView quick buttons
+  useEffect(() => {
+    if (!autoLaunchMode) return;
+    const mode = autoLaunchMode;
+    onClearAutoLaunch?.();
+    const timer = window.setTimeout(() => {
+      handleCameraOrGallery(mode);
+    }, 80);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoLaunchMode]);
 
   const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1091,8 +1112,8 @@ export function PendingInboxView({
                       onChange={(e) => setField(item.id, 'scope', e.target.value as LedgerScope)}
                       className="min-h-[38px] px-2 rounded-lg border border-[#E6EAE4] text-xs bg-white text-[#16211C]"
                     >
-                      <option value="public">公账</option>
-                      <option value="private">私账</option>
+                      <option value="public">家庭共同</option>
+                      <option value="private">个人自用</option>
                     </select>
                   </div>
 

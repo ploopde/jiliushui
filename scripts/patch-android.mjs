@@ -113,3 +113,48 @@ if (fs.existsSync(gradlePath)) {
   fs.writeFileSync(gradlePath, gradle, 'utf-8');
   console.log(`Synced Android version: v${version} (code ${versionCode})`);
 }
+
+// 5. Install custom 家流水 launcher icons (replaces default Capacitor icon)
+const iconSrcDir = path.join(root, 'android-icons');
+const resDir = path.join(root, 'android/app/src/main/res');
+if (fs.existsSync(iconSrcDir) && fs.existsSync(resDir)) {
+  const buckets = ['mipmap-mdpi', 'mipmap-hdpi', 'mipmap-xhdpi', 'mipmap-xxhdpi', 'mipmap-xxxhdpi'];
+  for (const bucket of buckets) {
+    const srcBucket = path.join(iconSrcDir, bucket);
+    const dstBucket = path.join(resDir, bucket);
+    if (!fs.existsSync(srcBucket)) continue;
+    fs.mkdirSync(dstBucket, { recursive: true });
+    for (const file of fs.readdirSync(srcBucket)) {
+      if (file.endsWith('.png')) {
+        fs.copyFileSync(path.join(srcBucket, file), path.join(dstBucket, file));
+      }
+    }
+  }
+
+  // Remove any conflicting vector foreground XMLs so our custom PNG always wins
+  for (const rel of [
+    'drawable/ic_launcher_foreground.xml',
+    'drawable-v24/ic_launcher_foreground.xml',
+    'drawable/ic_launcher_background.xml',
+  ]) {
+    const p = path.join(resDir, rel);
+    if (fs.existsSync(p)) {
+      fs.unlinkSync(p);
+      console.log('Removed default icon XML:', rel);
+    }
+  }
+
+  const valuesDir = path.join(resDir, 'values');
+  fs.mkdirSync(valuesDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(valuesDir, 'ic_launcher_background.xml'),
+    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#14543F</color>\n</resources>\n`
+  );
+
+  const anydpiDir = path.join(resDir, 'mipmap-anydpi-v26');
+  fs.mkdirSync(anydpiDir, { recursive: true });
+  const adaptiveXml = `<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_launcher_background" />\n    <foreground android:drawable="@mipmap/ic_launcher_foreground" />\n</adaptive-icon>\n`;
+  fs.writeFileSync(path.join(anydpiDir, 'ic_launcher.xml'), adaptiveXml);
+  fs.writeFileSync(path.join(anydpiDir, 'ic_launcher_round.xml'), adaptiveXml);
+  console.log('Installed custom 家流水 Android launcher icons');
+}

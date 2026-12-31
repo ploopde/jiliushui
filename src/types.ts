@@ -87,4 +87,4 @@ export interface PeriodSummaryRecord {
   suggestions: string[];
 }
 
-export type AppTab = 'ledger' | 'pending' | 'analytics' | 'settings';
+export type AppTab = 'home' | 'ledger' | 'aa' | 'pending' | 'analytics' | 'settings';

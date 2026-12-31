@@ -285,38 +285,40 @@ export function LedgerEntrySheet({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5">
-            <div>
-              <label className="block text-xs font-medium text-[#5F6C66] mb-1.5">成员</label>
-              <select
-                value={member}
-                onChange={(e) => setMember(e.target.value)}
-                className="w-full min-h-[44px] px-2.5 py-2 rounded-xl border border-[#DCE2DA] focus:border-[#1B6B50] outline-none text-sm bg-white text-[#16211C]"
-              >
-                {members.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-medium text-[#5F6C66] mb-1.5">谁花的钱</label>
+                <select
+                  value={member}
+                  onChange={(e) => setMember(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-[#DCE2DA] focus:border-[#1B6B50] outline-none text-sm bg-white text-[#16211C]"
+                >
+                  {members.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#5F6C66] mb-1.5">归属方式</label>
+                <select
+                  value={scope}
+                  onChange={(e) => setScope(e.target.value as LedgerScope)}
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-[#DCE2DA] focus:border-[#1B6B50] outline-none text-sm bg-white text-[#16211C]"
+                >
+                  <option value="public">家庭共同</option>
+                  <option value="private">个人自用</option>
+                </select>
+              </div>
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#5F6C66] mb-1.5">公/私账</label>
-              <select
-                value={scope}
-                onChange={(e) => setScope(e.target.value as LedgerScope)}
-                className="w-full min-h-[44px] px-2.5 py-2 rounded-xl border border-[#DCE2DA] focus:border-[#1B6B50] outline-none text-sm bg-white text-[#16211C]"
-              >
-                <option value="public">公账</option>
-                <option value="private">私账</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#5F6C66] mb-1.5">账本</label>
+              <label className="block text-xs font-medium text-[#5F6C66] mb-1.5">所属账本</label>
               <select
                 value={ledger}
                 onChange={(e) => setLedger(e.target.value)}
-                className="w-full min-h-[44px] px-2.5 py-2 rounded-xl border border-[#DCE2DA] focus:border-[#1B6B50] outline-none text-sm bg-white text-[#16211C]"
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-[#DCE2DA] focus:border-[#1B6B50] outline-none text-sm bg-white text-[#16211C]"
               >
                 {ledgers.map((l) => (
                   <option key={l} value={l}>
@@ -324,6 +326,9 @@ export function LedgerEntrySheet({
                   </option>
                 ))}
               </select>
+              <p className="mt-1.5 text-[11px] text-[#6B7872] leading-relaxed">
+                家庭共同＝大家一起分摊（买菜/水电/房贷）；个人自用＝自己单花。多人出行或聚餐平摊请用底部「AA清账」。
+              </p>
             </div>
           </div>
 
