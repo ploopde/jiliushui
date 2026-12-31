@@ -18,11 +18,13 @@ import {
 } from '../types';
 import { FAMILY_TYPE_OPTIONS } from '../constants';
 import { exportTransactionsToCsv, formatMoney, getPeriodRange } from '../lib/format';
+import { buildLocalPeriodSummary } from '../lib/localParser';
 
 interface AnalyticsViewProps {
   transactions: TransactionRecord[];
   summaries: PeriodSummaryRecord[];
   settings: HouseholdSettings;
+  localMode?: boolean;
   onSaveSummary: (payload: {
     periodKey: string;
     periodType: SummaryPeriodType;
@@ -37,6 +39,7 @@ export function AnalyticsView({
   transactions,
   summaries,
   settings,
+  localMode = false,
   onSaveSummary,
 }: AnalyticsViewProps) {
   const now = new Date();
@@ -170,6 +173,26 @@ export function AnalyticsView({
     setGenerating(true);
     setGenError('');
     try {
+      if (localMode) {
+        const summary = buildLocalPeriodSummary({
+          periodLabel: range.label,
+          periodType: periodType as SummaryPeriodType,
+          incomeTotal: Math.round(stats.income * 100) / 100,
+          expenseTotal: Math.round(stats.expense * 100) / 100,
+          netSavings: Math.round(stats.net * 100) / 100,
+          prevIncome: Math.round(stats.prevIncome * 100) / 100,
+          prevExpense: Math.round(stats.prevExpense * 100) / 100,
+          expCats: stats.expCats,
+          incCats: stats.incCats,
+        });
+        await onSaveSummary({
+          periodKey: range.periodKey,
+          periodType: periodType as SummaryPeriodType,
+          ...summary,
+        });
+        return;
+      }
+
       const resp = await fetch('/api/analyze-period', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

@@ -1,0 +1,8 @@
+{
+  "appId": "com.jialiushui.app",
+  "appName": "家流水",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false
+  }
+}

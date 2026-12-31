@@ -23,6 +23,7 @@ interface SettingsViewProps {
   settings: HouseholdSettings;
   transactions: TransactionRecord[];
   recurring: RecurringBillRecord[];
+  localMode?: boolean;
   onUpdateSettings: (patch: Partial<HouseholdSettings>) => Promise<void>;
   onAddRecurring: (bill: {
     type: EntryType;
@@ -47,6 +48,7 @@ export function SettingsView({
   settings,
   transactions,
   recurring,
+  localMode = false,
   onUpdateSettings,
   onAddRecurring,
   onDeleteRecurring,
@@ -169,7 +171,7 @@ export function SettingsView({
             className="min-h-[38px] px-3.5 rounded-lg border border-[#E4E8E2] text-xs font-medium text-[#5D6963] hover:text-[#B42318] hover:border-[#FECDCA] flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
-            退出登录
+            {localMode ? '返回首页' : '退出登录'}
           </button>
         </div>
 

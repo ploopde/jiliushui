@@ -4,10 +4,12 @@ import { HERO_IMAGE_URL } from '../constants';
 
 interface WelcomeScreenProps {
   onSignIn: () => Promise<void>;
+  onUseLocal: () => void;
+  isNativeApp?: boolean;
   error: string | null;
 }
 
-export function WelcomeScreen({ onSignIn, error }: WelcomeScreenProps) {
+export function WelcomeScreen({ onSignIn, onUseLocal, isNativeApp = false, error }: WelcomeScreenProps) {
   const [loading, setLoading] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -39,7 +41,7 @@ export function WelcomeScreen({ onSignIn, error }: WelcomeScreenProps) {
         </nav>
         <button
           type="button"
-          onClick={handleLogin}
+          onClick={isNativeApp ? onUseLocal : handleLogin}
           disabled={loading}
           className="min-h-[40px] px-4 py-2 rounded-lg bg-[#1F6E54] text-white text-sm font-medium hover:bg-[#185742] transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer"
         >
@@ -56,20 +58,31 @@ export function WelcomeScreen({ onSignIn, error }: WelcomeScreenProps) {
               记得清清楚楚、轻轻松松
             </h1>
             <p className="mt-4 text-base text-[#5D6963] leading-relaxed max-w-xl">
-              面向有娃家庭、年轻夫妻及各类人群的纯流水账本。收入支出随手记、每笔都能留备注；微信、支付宝、短信和银行通知粘贴或截图即可智能提取，核实后再入账。
+              面向有娃家庭、年轻夫妻及各类人群的纯流水账本。收入支出随手记、每笔都能留备注；微信、支付宝、短信和银行通知粘贴即可智能提取，核实后再入账。
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                onClick={handleLogin}
-                disabled={loading}
-                className="min-h-[48px] px-6 py-3 rounded-xl bg-[#1F6E54] text-white text-sm font-semibold hover:bg-[#185742] active:scale-[0.98] transition-all whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer"
+                onClick={onUseLocal}
+                className="min-h-[48px] px-6 py-3 rounded-xl bg-[#1F6E54] text-white text-sm font-semibold hover:bg-[#185742] active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
-                {loading ? '正在连接 Google 账号…' : '使用 Google 账号登录'}
+                免登录直接使用（存在本机）
               </button>
-              <span className="text-xs text-[#5D6963]">云端加密同步 · 无广告 · 数据归你所有</span>
+              {!isNativeApp && (
+                <button
+                  type="button"
+                  onClick={handleLogin}
+                  disabled={loading}
+                  className="min-h-[48px] px-5 py-3 rounded-xl bg-white border border-[#D5DBD2] text-[#17201C] text-sm font-medium hover:bg-[#F7F8F6] transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer"
+                >
+                  {loading ? '正在连接 Google 账号…' : 'Google 账号云端同步'}
+                </button>
+              )}
             </div>
+            <p className="mt-3 text-xs text-[#5D6963]">
+              免费无广告 · 本机数据离线可用，随时可导出 CSV 备份
+            </p>
 
             {error && (
               <p className="mt-4 text-sm text-[#B42318] bg-[#FEF3F2] border border-[#FECDCA] rounded-xl px-4 py-3">

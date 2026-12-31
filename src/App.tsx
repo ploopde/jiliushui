@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   addDoc,
@@ -33,6 +34,13 @@ import {
   signOutUser,
   testConnection,
 } from './lib/firebase';
+import {
+  getSavedAppMode,
+  loadLocalDb,
+  makeLocalId,
+  saveLocalDb,
+  setSavedAppMode,
+} from './lib/localStore';
 import {
   AppTab,
   EntrySource,
@@ -71,6 +79,19 @@ function makeDefaultSettings(uid: string): HouseholdSettings {
 }
 
 function LedgerApp() {
+  const isNativeApp = useMemo(() => {
+    try {
+      return Capacitor.isNativePlatform();
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const [appMode, setAppMode] = useState<'local' | 'cloud' | null>(() => {
+    if (isNativeApp) return 'local';
+    return getSavedAppMode();
+  });
+
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -93,15 +114,48 @@ function LedgerApp() {
     setTimeout(() => setToast(''), 2600);
   };
 
-  // Startup connection check & Auth subscription
+  const localMode = appMode === 'local';
+
+  // Persist local database whenever state mutates in local mode
   useEffect(() => {
+    if (!localMode || !settings) return;
+    saveLocalDb({
+      settings,
+      transactions,
+      pendingItems,
+      recurring,
+      summaries,
+    });
+  }, [localMode, settings, transactions, pendingItems, recurring, summaries]);
+
+  // Startup connection check & Auth subscription (skipped in native APK offline mode)
+  useEffect(() => {
+    if (isNativeApp) {
+      setAuthReady(true);
+      return;
+    }
     testConnection();
     const unsub = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
+      if (nextUser) {
+        setAppMode('cloud');
+        setSavedAppMode('cloud');
+      }
       setAuthReady(true);
     });
     return unsub;
-  }, []);
+  }, [isNativeApp]);
+
+  // Load local data immediately when local mode is active
+  useEffect(() => {
+    if (!localMode) return;
+    const localDb = loadLocalDb();
+    setSettings(localDb.settings);
+    setTransactions(localDb.transactions);
+    setPendingItems(localDb.pendingItems.filter((p) => p.status === 'pending'));
+    setRecurring(localDb.recurring);
+    setSummaries(localDb.summaries);
+  }, [localMode]);
 
   // Apply large-text accessibility toggle on <html>
   useEffect(() => {
@@ -110,9 +164,10 @@ function LedgerApp() {
     else root.classList.remove('large-text');
   }, [settings?.largeText]);
 
-  // Load or initialize household settings + subscribe to user's private collections
+  // Load or initialize household settings + subscribe to user's private collections (cloud mode)
   const uid = user?.uid;
   useEffect(() => {
+    if (localMode) return;
     if (!authReady || !uid) {
       setSettings(null);
       setTransactions([]);
@@ -211,33 +266,52 @@ function LedgerApp() {
       unsubRec();
       unsubSum();
     };
-  }, [authReady, uid]);
+  }, [localMode, authReady, uid]);
 
-  const activeSettings = settings || (uid ? makeDefaultSettings(uid) : null);
+  const ownerId = localMode ? 'local_device' : uid || '';
+  const activeSettings = settings || (ownerId ? makeDefaultSettings(ownerId) : null);
 
   const quickExpenseCats = useMemo(() => {
     const preset = FAMILY_TYPE_OPTIONS.find((o) => o.value === activeSettings?.familyType);
     return preset?.quickExpenseCats || ['买菜做饭', '坐车交通', '餐饮外卖', '日用百货'];
   }, [activeSettings?.familyType]);
 
+  const handleUseLocal = () => {
+    setAppMode('local');
+    setSavedAppMode('local');
+  };
+
   const handleSignIn = async () => {
     setAuthError(null);
     try {
       await signInWithGoogle();
+      setAppMode('cloud');
+      setSavedAppMode('cloud');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : '登录未完成，请重试。');
     }
   };
 
   const handleSignOut = async () => {
+    if (localMode) {
+      if (!isNativeApp) {
+        setAppMode(null);
+        setSavedAppMode(null);
+      }
+      setTab('ledger');
+      return;
+    }
     await signOutUser();
+    setAppMode(null);
+    setSavedAppMode(null);
     setTab('ledger');
   };
 
   const handleUpdateSettings = async (patch: Partial<HouseholdSettings>) => {
-    if (!uid || !activeSettings) return;
-    const merged: HouseholdSettings = { ...activeSettings, ...patch, ownerId: uid };
+    if (!activeSettings) return;
+    const merged: HouseholdSettings = { ...activeSettings, ...patch, ownerId };
     setSettings(merged);
+    if (localMode || !uid) return;
     const path = `users/${uid}/settings/main`;
     try {
       await updateDoc(doc(db, path), {
@@ -261,6 +335,49 @@ function LedgerApp() {
     ledger: string;
     note: string;
   }) => {
+    if (localMode) {
+      if (payload.id) {
+        setTransactions((prev) =>
+          prev.map((t) =>
+            t.id === payload.id
+              ? {
+                  ...t,
+                  type: payload.type,
+                  amount: payload.amount,
+                  category: payload.category,
+                  title: payload.title,
+                  date: payload.date,
+                  member: payload.member,
+                  scope: payload.scope,
+                  ledger: payload.ledger,
+                  note: payload.note,
+                }
+              : t
+          )
+        );
+        showToast('已更新流水记录');
+      } else {
+        const next: TransactionRecord = {
+          id: makeLocalId('tx'),
+          ownerId: 'local_device',
+          type: payload.type,
+          amount: payload.amount,
+          category: payload.category,
+          title: payload.title,
+          date: payload.date,
+          member: payload.member,
+          scope: payload.scope,
+          ledger: payload.ledger,
+          source: 'manual',
+          note: payload.note,
+        };
+        setTransactions((prev) => [next, ...prev]);
+        setSelectedMonth(payload.date.slice(0, 7));
+        showToast('已记入本机账本');
+      }
+      return;
+    }
+
     if (!uid) return;
     if (payload.id) {
       const path = `users/${uid}/transactions/${payload.id}`;
@@ -308,6 +425,11 @@ function LedgerApp() {
   };
 
   const handleDeleteTransaction = async (id: string) => {
+    if (localMode) {
+      setTransactions((prev) => prev.filter((t) => t.id !== id));
+      showToast('已删除该笔记录');
+      return;
+    }
     if (!uid) return;
     const path = `users/${uid}/transactions/${id}`;
     try {
@@ -334,7 +456,19 @@ function LedgerApp() {
       ledger: string;
     }>
   ) => {
-    if (!uid || items.length === 0) return;
+    if (items.length === 0) return;
+    if (localMode) {
+      const created: PendingItemRecord[] = items.slice(0, 30).map((item) => ({
+        id: makeLocalId('pend'),
+        ownerId: 'local_device',
+        ...item,
+        status: 'pending',
+      }));
+      setPendingItems((prev) => [...created, ...prev]);
+      return;
+    }
+
+    if (!uid) return;
     const path = `users/${uid}/pendingItems`;
     try {
       const batch = writeBatch(db);
@@ -369,9 +503,32 @@ function LedgerApp() {
     item: PendingItemRecord,
     updates: Partial<PendingItemRecord>
   ) => {
-    if (!uid) return;
     const merged = { ...item, ...updates };
     const cleanAmount = Math.round(Math.max(0.01, Number(merged.amount) || item.amount) * 100) / 100;
+    const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(merged.date) ? merged.date : todayIso();
+
+    if (localMode) {
+      const tx: TransactionRecord = {
+        id: makeLocalId('tx'),
+        ownerId: 'local_device',
+        type: merged.type,
+        amount: cleanAmount,
+        category: merged.category.slice(0, 30),
+        title: (merged.title || merged.category).slice(0, 80),
+        date: safeDate,
+        member: merged.member.slice(0, 30),
+        scope: merged.scope,
+        ledger: merged.ledger.slice(0, 30),
+        source: item.source,
+        note: (merged.note || '').slice(0, 300),
+      };
+      setTransactions((prev) => [tx, ...prev]);
+      setPendingItems((prev) => prev.filter((p) => p.id !== item.id));
+      showToast('已核实并记入家庭流水');
+      return;
+    }
+
+    if (!uid) return;
     const pendRef = doc(db, 'users', uid, 'pendingItems', item.id);
     const txRef = doc(collection(db, 'users', uid, 'transactions'));
     try {
@@ -382,7 +539,7 @@ function LedgerApp() {
         amount: cleanAmount,
         category: merged.category.slice(0, 30),
         title: (merged.title || merged.category).slice(0, 80),
-        date: /^\d{4}-\d{2}-\d{2}$/.test(merged.date) ? merged.date : todayIso(),
+        date: safeDate,
         member: merged.member.slice(0, 30),
         scope: merged.scope,
         ledger: merged.ledger.slice(0, 30),
@@ -396,7 +553,7 @@ function LedgerApp() {
         amount: cleanAmount,
         category: merged.category.slice(0, 30),
         title: (merged.title || merged.category).slice(0, 80),
-        date: /^\d{4}-\d{2}-\d{2}$/.test(merged.date) ? merged.date : todayIso(),
+        date: safeDate,
         member: merged.member.slice(0, 30),
         scope: merged.scope,
         ledger: merged.ledger.slice(0, 30),
@@ -412,6 +569,11 @@ function LedgerApp() {
   };
 
   const handleIgnorePending = async (item: PendingItemRecord) => {
+    if (localMode) {
+      setPendingItems((prev) => prev.filter((p) => p.id !== item.id));
+      showToast('已忽略该条通知');
+      return;
+    }
     if (!uid) return;
     const path = `users/${uid}/pendingItems/${item.id}`;
     try {
@@ -426,7 +588,28 @@ function LedgerApp() {
   };
 
   const handleBatchConfirmAll = async () => {
-    if (!uid || pendingItems.length === 0) return;
+    if (pendingItems.length === 0) return;
+    if (localMode) {
+      const created: TransactionRecord[] = pendingItems.map((item) => ({
+        id: makeLocalId('tx'),
+        ownerId: 'local_device',
+        type: item.type,
+        amount: item.amount,
+        category: item.category,
+        title: item.title,
+        date: item.date,
+        member: item.member,
+        scope: item.scope,
+        ledger: item.ledger,
+        source: item.source,
+        note: item.note,
+      }));
+      setTransactions((prev) => [...created, ...prev]);
+      setPendingItems([]);
+      showToast(`已批量确认 ${created.length} 笔账单`);
+      return;
+    }
+    if (!uid) return;
     try {
       const batch = writeBatch(db);
       for (const item of pendingItems.slice(0, 50)) {
@@ -470,6 +653,17 @@ function LedgerApp() {
     ledger: string;
     note: string;
   }) => {
+    if (localMode) {
+      const created: RecurringBillRecord = {
+        id: makeLocalId('rec'),
+        ownerId: 'local_device',
+        ...bill,
+        lastPostedMonth: '',
+        active: true,
+      };
+      setRecurring((prev) => [...prev, created]);
+      return;
+    }
     if (!uid) return;
     const path = `users/${uid}/recurring`;
     try {
@@ -487,6 +681,11 @@ function LedgerApp() {
   };
 
   const handleDeleteRecurring = async (id: string) => {
+    if (localMode) {
+      setRecurring((prev) => prev.filter((r) => r.id !== id));
+      showToast('已删除固定项');
+      return;
+    }
     if (!uid) return;
     const path = `users/${uid}/recurring/${id}`;
     try {
@@ -498,10 +697,34 @@ function LedgerApp() {
   };
 
   const handlePostRecurring = async (bill: RecurringBillRecord) => {
-    if (!uid) return;
     const monthKey = selectedMonth || currentMonthKey();
     const dayStr = String(bill.dayOfMonth).padStart(2, '0');
     const postDate = `${monthKey}-${dayStr}`;
+
+    if (localMode) {
+      const tx: TransactionRecord = {
+        id: makeLocalId('tx'),
+        ownerId: 'local_device',
+        type: bill.type,
+        amount: bill.amount,
+        category: bill.category,
+        title: bill.title,
+        date: postDate,
+        member: bill.member,
+        scope: bill.scope,
+        ledger: bill.ledger,
+        source: 'recurring',
+        note: bill.note,
+      };
+      setTransactions((prev) => [tx, ...prev]);
+      setRecurring((prev) =>
+        prev.map((r) => (r.id === bill.id ? { ...r, lastPostedMonth: monthKey } : r))
+      );
+      showToast(`已记入本月：${bill.title}`);
+      return;
+    }
+
+    if (!uid) return;
     try {
       const batch = writeBatch(db);
       const txRef = doc(collection(db, 'users', uid, 'transactions'));
@@ -539,8 +762,24 @@ function LedgerApp() {
     highlights: string[];
     suggestions: string[];
   }) => {
-    if (!uid) return;
     const id = sanitizeId(payload.periodKey);
+    if (localMode) {
+      const record: PeriodSummaryRecord = {
+        id,
+        ownerId: 'local_device',
+        periodKey: id,
+        periodType: payload.periodType,
+        headline: payload.headline,
+        overview: payload.overview,
+        highlights: payload.highlights,
+        suggestions: payload.suggestions,
+      };
+      setSummaries((prev) => [...prev.filter((s) => s.id !== id), record]);
+      showToast('复盘小结已保存');
+      return;
+    }
+
+    if (!uid) return;
     const ref = doc(db, 'users', uid, 'summaries', id);
     const exists = summaries.some((s) => s.id === id);
     try {
@@ -572,11 +811,36 @@ function LedgerApp() {
   };
 
   const handleSeedDemo = async () => {
-    if (!uid || !activeSettings || activeSettings.demoSeeded) return;
+    if (!activeSettings || activeSettings.demoSeeded) return;
     const now = new Date();
-    const seed = buildDemoSeedData(uid, now.getFullYear(), now.getMonth());
+    const seed = buildDemoSeedData(ownerId || 'local_device', now.getFullYear(), now.getMonth());
+
+    if (localMode) {
+      const txs: TransactionRecord[] = seed.transactions.map((t) => ({
+        id: makeLocalId('tx'),
+        ownerId: 'local_device',
+        ...t,
+      }));
+      const pends: PendingItemRecord[] = seed.pendingItems.map((p) => ({
+        id: makeLocalId('pend'),
+        ownerId: 'local_device',
+        ...p,
+      }));
+      const recs: RecurringBillRecord[] = seed.recurring.map((r) => ({
+        id: makeLocalId('rec'),
+        ownerId: 'local_device',
+        ...r,
+      }));
+      setTransactions((prev) => [...txs, ...prev]);
+      setPendingItems((prev) => [...pends, ...prev]);
+      setRecurring((prev) => [...recs, ...prev]);
+      setSettings({ ...activeSettings, demoSeeded: true });
+      showToast('已载入示例家庭全年流水与待核实账单');
+      return;
+    }
+
+    if (!uid) return;
     try {
-      // Chunk batches to stay safely under 500 writes
       const batch = writeBatch(db);
       for (const tx of seed.transactions) {
         const ref = doc(collection(db, 'users', uid, 'transactions'));
@@ -625,8 +889,15 @@ function LedgerApp() {
     );
   }
 
-  if (!user || !activeSettings) {
-    return <WelcomeScreen onSignIn={handleSignIn} error={authError} />;
+  if ((!localMode && !user) || !activeSettings) {
+    return (
+      <WelcomeScreen
+        onSignIn={handleSignIn}
+        onUseLocal={handleUseLocal}
+        isNativeApp={isNativeApp}
+        error={authError}
+      />
+    );
   }
 
   const navItems: Array<{ key: AppTab; label: string }> = [
@@ -638,10 +909,8 @@ function LedgerApp() {
 
   return (
     <div className="min-h-screen bg-[#F7F8F6] text-[#17201C] flex flex-col">
-      {/* Clean Top Bar Contract (desktop: 3 zones; mobile: compact h-14) */}
       <header className="sticky top-0 z-30 h-14 lg:h-16 bg-white/95 backdrop-blur-md border-b border-[#E4E8E2] no-print">
         <div className="w-full max-w-6xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-8">
-          {/* Zone 1: Single text element wordmark */}
           <button
             type="button"
             onClick={() => setTab('ledger')}
@@ -650,7 +919,6 @@ function LedgerApp() {
             家流水
           </button>
 
-          {/* Zone 2: Desktop single-line nav links */}
           <nav className="hidden lg:flex items-center gap-7 text-sm font-medium">
             {navItems.map((item) => (
               <button
@@ -668,7 +936,6 @@ function LedgerApp() {
             ))}
           </nav>
 
-          {/* Zone 3: 1 primary action (desktop) / privacy toggle (mobile) */}
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
@@ -693,7 +960,6 @@ function LedgerApp() {
         </div>
       </header>
 
-      {/* Main Content */}
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-24 lg:pb-12">
         {tab === 'ledger' && (
           <TransactionListView
@@ -721,6 +987,7 @@ function LedgerApp() {
           <PendingInboxView
             pendingItems={pendingItems}
             settings={activeSettings}
+            localMode={localMode}
             onAddPendingItems={handleAddPendingItems}
             onConfirmItem={handleConfirmPending}
             onIgnoreItem={handleIgnorePending}
@@ -733,17 +1000,19 @@ function LedgerApp() {
             transactions={transactions}
             summaries={summaries}
             settings={activeSettings}
+            localMode={localMode}
             onSaveSummary={handleSaveSummary}
           />
         )}
 
         {tab === 'settings' && (
           <SettingsView
-            userEmail={user.email || ''}
-            userName={user.displayName || ''}
+            userEmail={localMode ? '本机离线存储（免费免登录）' : user?.email || ''}
+            userName={localMode ? activeSettings.householdName : user?.displayName || ''}
             settings={activeSettings}
             transactions={transactions}
             recurring={recurring}
+            localMode={localMode}
             onUpdateSettings={handleUpdateSettings}
             onAddRecurring={handleAddRecurring}
             onDeleteRecurring={handleDeleteRecurring}
@@ -754,7 +1023,6 @@ function LedgerApp() {
         )}
       </main>
 
-      {/* Mobile Fixed Bottom Navigation Bar (56px header + 60px bottom = 116px <= 15% of mobile viewport) */}
       <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E4E8E2] pb-safe no-print">
         <div className="grid grid-cols-5 items-center h-[60px]">
           <button
@@ -819,7 +1087,6 @@ function LedgerApp() {
         </div>
       </nav>
 
-      {/* Ledger Entry Bottom Sheet / Modal */}
       <LedgerEntrySheet
         open={sheetOpen}
         editing={editingTx}
@@ -835,7 +1102,6 @@ function LedgerApp() {
         onDelete={handleDeleteTransaction}
       />
 
-      {/* Lightweight toast confirmation */}
       {toast && (
         <div className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-[#17201C] text-white text-xs font-medium shadow-lg whitespace-nowrap no-print">
           {toast}

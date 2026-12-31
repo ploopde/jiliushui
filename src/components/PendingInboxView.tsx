@@ -21,6 +21,7 @@ import {
   SOURCE_LABELS,
 } from '../constants';
 import { formatMoney, parseCsvBills, todayIso } from '../lib/format';
+import { parseNotificationsLocally } from '../lib/localParser';
 
 interface ParsedDraft {
   type: 'income' | 'expense';
@@ -40,6 +41,7 @@ interface ParsedDraft {
 interface PendingInboxViewProps {
   pendingItems: PendingItemRecord[];
   settings: HouseholdSettings;
+  localMode?: boolean;
   onAddPendingItems: (items: ParsedDraft[]) => Promise<void>;
   onConfirmItem: (item: PendingItemRecord, updates: Partial<PendingItemRecord>) => Promise<void>;
   onIgnoreItem: (item: PendingItemRecord) => Promise<void>;
@@ -49,6 +51,7 @@ interface PendingInboxViewProps {
 export function PendingInboxView({
   pendingItems,
   settings,
+  localMode = false,
   onAddPendingItems,
   onConfirmItem,
   onIgnoreItem,
@@ -97,6 +100,26 @@ export function PendingInboxView({
     setParseError('');
     setParseHint('');
     try {
+      if (localMode) {
+        if (payload.imageBase64 && !payload.text) {
+          setParseError('本机离线版暂不支持拍照识图，请复制通知文字粘贴，或使用“导入账单 CSV”。');
+          return;
+        }
+        const drafts = parseNotificationsLocally(
+          payload.text || '',
+          settings.members,
+          settings.ledgers[0] || '日常家庭账'
+        );
+        if (drafts.length === 0) {
+          setParseHint('未识别到明确的收入或支出记录，请确认文字中包含金额（如 128.50元）和交易信息。');
+          return;
+        }
+        await onAddPendingItems(drafts);
+        setText('');
+        setParseHint(`已通过本地规则识别 ${drafts.length} 笔账单并加入待核实队列，请核对后点击“确认入账”。`);
+        return;
+      }
+
       const resp = await fetch('/api/parse-notification', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
