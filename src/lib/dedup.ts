@@ -81,6 +81,18 @@ export function isLikelyDuplicatePair(
     return false;
   }
 
+  // Do NOT merge if both records carry DIFFERENT running balances from a bank statement
+  const balRe = /余额\s*[:：]?\s*[¥￥]?\s*([\d,]+(?:\.\d{1,2})?)/;
+  const balA = `${a.rawText || ''} ${a.note || ''}`.match(balRe)?.[1];
+  const balB = `${b.rawText || ''} ${b.note || ''}`.match(balRe)?.[1];
+  if (balA && balB) {
+    const numA = Number(balA.replace(/,/g, ''));
+    const numB = Number(balB.replace(/,/g, ''));
+    if (Number.isFinite(numA) && Number.isFinite(numB) && Math.abs(numA - numB) > 0.01) {
+      return false;
+    }
+  }
+
   // Do NOT merge if both have distinct, specific (non-generic) merchant titles
   const titleA = a.title.trim();
   const titleB = b.title.trim();

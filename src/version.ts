@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.3.2';
-export const APP_VERSION_CODE = 10302;
-export const APP_SEMVER = '1.3.2';
+export const APP_VERSION = 'v1.4.0';
+export const APP_VERSION_CODE = 10400;
+export const APP_SEMVER = '1.4.0';
 export const APP_BUILD_DATE = '2026-12-31';
 
 export interface VersionEntry {
@@ -11,6 +11,17 @@ export interface VersionEntry {
 }
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.4.0',
+    date: '2026-12-31',
+    title: '银行明细截图收入识别、快捷/批量删除与按钮排版修复',
+    notes: [
+      '升级离线识图引擎：中国银行等交易明细截图按行精准对齐，结合像素颜色（红收绿支）与余额差数学校验，彻底解决无“+”号红色收入（如 1,600.00 / 400.00 / 421.40）漏识别问题，同时准确提取交易对方名称、卡尾号与日期',
+      '去重逻辑增加银行流水余额对比，避免同日同金额的两笔真实入账（如两笔 1,600.00）被误合并',
+      '流水明细新增“多选删除”勾选框批量删除，并在每条流水右侧新增垃圾桶图标一键点确认直删，无需进入编辑页',
+      '优化自动记账页四个操作按钮文字与截断布局，彻底修复小屏手机上的按钮文字重叠问题',
+    ],
+  },
   {
     version: 'v1.3.2',
     date: '2026-12-31',

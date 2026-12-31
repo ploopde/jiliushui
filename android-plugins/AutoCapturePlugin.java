@@ -6,6 +6,8 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.provider.Settings;
 import android.util.Base64;
@@ -25,6 +27,10 @@ import com.google.mlkit.vision.text.TextRecognition;
 import com.google.mlkit.vision.text.TextRecognizer;
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions;
 import org.json.JSONArray;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
 
 @CapacitorPlugin(
     name = "AutoCapture",
@@ -36,6 +42,57 @@ import org.json.JSONArray;
     }
 )
 public class AutoCapturePlugin extends Plugin {
+
+    private static class OcrLineToken {
+        final String text;
+        final Rect box;
+        final String colorTag;
+
+        OcrLineToken(String text, Rect box, String colorTag) {
+            this.text = text;
+            this.box = box;
+            this.colorTag = colorTag;
+        }
+    }
+
+    private String detectTextColorTag(Bitmap bitmap, Rect box, String text) {
+        if (bitmap == null || box == null || text == null) return "";
+        // Only inspect color on tokens that actually contain digits (amounts)
+        if (!text.matches(".*\\d.*")) return "";
+        int w = bitmap.getWidth();
+        int h = bitmap.getHeight();
+        int left = Math.max(0, box.left);
+        int top = Math.max(0, box.top);
+        int right = Math.min(w - 1, box.right);
+        int bottom = Math.min(h - 1, box.bottom);
+        if (right <= left || bottom <= top) return "";
+
+        int stepX = Math.max(1, (right - left) / 48);
+        int stepY = Math.max(1, (bottom - top) / 20);
+        int redHits = 0;
+        int greenHits = 0;
+
+        for (int y = top; y <= bottom; y += stepY) {
+            for (int x = left; x <= right; x += stepX) {
+                int pixel = bitmap.getPixel(x, y);
+                int r = Color.red(pixel);
+                int g = Color.green(pixel);
+                int b = Color.blue(pixel);
+                int max = Math.max(r, Math.max(g, b));
+                int min = Math.min(r, Math.min(g, b));
+                if (max - min < 26) continue; // skip white/gray/black
+                if (r > g + 26 && r > b + 26 && r > 110) {
+                    redHits++;
+                } else if (g > r + 16 && g > b + 6 && g > 80) {
+                    greenHits++;
+                }
+            }
+        }
+
+        if (redHits >= 3 && redHits >= greenHits * 1.5) return "[红]";
+        if (greenHits >= 3 && greenHits >= redHits * 1.5) return "[绿]";
+        return "";
+    }
 
     private boolean isNotificationListenerEnabled() {
         String flat = Settings.Secure.getString(
@@ -168,17 +225,68 @@ public class AutoCapturePlugin extends Plugin {
 
                 recognizer.process(image)
                         .addOnSuccessListener(visionText -> {
-                            JSArray lines = new JSArray();
+                            List<OcrLineToken> tokens = new ArrayList<>();
                             for (Text.TextBlock block : visionText.getTextBlocks()) {
                                 for (Text.Line line : block.getLines()) {
                                     String t = line.getText();
-                                    if (t != null && !t.trim().isEmpty()) {
-                                        lines.put(t.trim());
+                                    Rect box = line.getBoundingBox();
+                                    if (t != null && !t.trim().isEmpty() && box != null) {
+                                        String colorTag = detectTextColorTag(finalBitmap, box, t.trim());
+                                        tokens.add(new OcrLineToken(t.trim(), box, colorTag));
                                     }
                                 }
                             }
+
+                            // Sort top-to-bottom by vertical center, then group overlapping horizontal rows
+                            Collections.sort(tokens, Comparator.comparingInt(a -> a.box.centerY()));
+                            List<List<OcrLineToken>> rows = new ArrayList<>();
+                            for (OcrLineToken tok : tokens) {
+                                int cy = tok.box.centerY();
+                                List<OcrLineToken> targetRow = null;
+                                if (!rows.isEmpty()) {
+                                    List<OcrLineToken> last = rows.get(rows.size() - 1);
+                                    int sumY = 0;
+                                    int sumH = 0;
+                                    for (OcrLineToken rTok : last) {
+                                        sumY += rTok.box.centerY();
+                                        sumH += Math.max(16, rTok.box.height());
+                                    }
+                                    int avgY = sumY / last.size();
+                                    int avgH = sumH / last.size();
+                                    if (Math.abs(cy - avgY) <= Math.max(14, avgH * 0.68)) {
+                                        targetRow = last;
+                                    }
+                                }
+                                if (targetRow == null) {
+                                    targetRow = new ArrayList<>();
+                                    rows.add(targetRow);
+                                }
+                                targetRow.add(tok);
+                            }
+
+                            JSArray lines = new JSArray();
+                            StringBuilder fullTextBuilder = new StringBuilder();
+                            for (List<OcrLineToken> row : rows) {
+                                Collections.sort(row, Comparator.comparingInt(a -> a.box.left));
+                                StringBuilder rb = new StringBuilder();
+                                for (int i = 0; i < row.size(); i++) {
+                                    if (i > 0) rb.append(" | ");
+                                    OcrLineToken tok = row.get(i);
+                                    if (!tok.colorTag.isEmpty()) {
+                                        rb.append(tok.colorTag);
+                                    }
+                                    rb.append(tok.text);
+                                }
+                                String rowStr = rb.toString().trim();
+                                if (!rowStr.isEmpty()) {
+                                    lines.put(rowStr);
+                                    if (fullTextBuilder.length() > 0) fullTextBuilder.append("\n");
+                                    fullTextBuilder.append(rowStr);
+                                }
+                            }
+
                             JSObject ret = new JSObject();
-                            ret.put("text", visionText.getText() == null ? "" : visionText.getText());
+                            ret.put("text", fullTextBuilder.length() > 0 ? fullTextBuilder.toString() : (visionText.getText() == null ? "" : visionText.getText()));
                             ret.put("lines", lines);
                             recognizer.close();
                             finalBitmap.recycle();

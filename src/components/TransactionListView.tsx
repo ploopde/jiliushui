@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import {
   ArrowRight,
   BellRing,
+  Check,
+  CheckSquare,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -9,6 +11,7 @@ import {
   Plus,
   Repeat,
   Search,
+  Trash2,
   Zap,
 } from 'lucide-react';
 import {
@@ -30,6 +33,8 @@ interface TransactionListViewProps {
   onChangeMonth: (nextMonth: string) => void;
   onAddNew: () => void;
   onEdit: (tx: TransactionRecord) => void;
+  onDelete: (id: string) => Promise<void>;
+  onBatchDelete: (ids: string[]) => Promise<void>;
   onOpenPending: () => void;
   onOpenAnalytics: () => void;
   onPostRecurring: (bill: RecurringBillRecord) => Promise<void>;
@@ -51,6 +56,8 @@ export function TransactionListView({
   onChangeMonth,
   onAddNew,
   onEdit,
+  onDelete,
+  onBatchDelete,
   onOpenPending,
   onOpenAnalytics,
   onPostRecurring,
@@ -63,6 +70,12 @@ export function TransactionListView({
   const [ledgerFilter, setLedgerFilter] = useState('all');
   const [postingId, setPostingId] = useState<string | null>(null);
   const [seeding, setSeeding] = useState(false);
+
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmBatchDelete, setConfirmBatchDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const [yearNum, monthNum] = selectedMonth.split('-').map(Number);
 
@@ -154,8 +167,64 @@ export function TransactionListView({
     }
   };
 
+  const toggleSelectMode = () => {
+    setSelectMode((prev) => {
+      const next = !prev;
+      setSelectedIds(new Set());
+      setConfirmBatchDelete(false);
+      setConfirmDeleteId(null);
+      return next;
+    });
+  };
+
+  const toggleSelectOne = (id: string) => {
+    setConfirmBatchDelete(false);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const allFilteredSelected =
+    filtered.length > 0 && filtered.every((t) => selectedIds.has(t.id));
+
+  const toggleSelectAllFiltered = () => {
+    setConfirmBatchDelete(false);
+    if (allFilteredSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filtered.map((t) => t.id)));
+    }
+  };
+
+  const handleConfirmSingleDelete = async (id: string) => {
+    setDeleting(true);
+    try {
+      await onDelete(id);
+      setConfirmDeleteId(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleConfirmBatchDelete = async () => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    setDeleting(true);
+    try {
+      await onBatchDelete(ids);
+      setSelectedIds(new Set());
+      setConfirmBatchDelete(false);
+      setSelectMode(false);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
-    <div className="space-y-4">
+    <div className={`space-y-4 ${selectMode && selectedIds.size > 0 ? 'pb-20' : ''}`}>
       <div className="space-y-4 min-w-0">
           {/* Elevated Hero Emerald Balance Card */}
           <section className="hero-ledger-surface relative rounded-3xl p-5 sm:p-6 text-white overflow-hidden">
@@ -401,7 +470,46 @@ export function TransactionListView({
                   </option>
                 ))}
               </select>
+
+              {filtered.length > 0 && (
+                <button
+                  type="button"
+                  onClick={toggleSelectMode}
+                  className={`min-h-[36px] px-3 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 border transition-colors whitespace-nowrap shrink-0 cursor-pointer ml-auto ${
+                    selectMode
+                      ? 'bg-[#FEF3F2] border-[#FECDCA] text-[#B42318]'
+                      : 'bg-white border-[#E6EAE4] text-[#33403A] hover:bg-[#F7F8F6]'
+                  }`}
+                >
+                  <CheckSquare className="w-3.5 h-3.5" />
+                  {selectMode ? '退出多选' : '多选删除'}
+                </button>
+              )}
             </div>
+
+            {selectMode && filtered.length > 0 && (
+              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#FEF3F2] border border-[#FECDCA]">
+                <button
+                  type="button"
+                  onClick={toggleSelectAllFiltered}
+                  className="inline-flex items-center gap-2 text-xs font-semibold text-[#912018] cursor-pointer min-h-[32px]"
+                >
+                  <span
+                    className={`w-5 h-5 rounded-md border flex items-center justify-center transition-colors ${
+                      allFilteredSelected
+                        ? 'bg-[#B42318] border-[#B42318] text-white'
+                        : 'bg-white border-[#F04438]/50'
+                    }`}
+                  >
+                    {allFilteredSelected && <Check className="w-3.5 h-3.5" />}
+                  </span>
+                  {allFilteredSelected ? '取消全选' : `全选当前 (${filtered.length})`}
+                </button>
+                <span className="text-xs font-medium text-[#B42318] tabular-nums">
+                  已选 {selectedIds.size} 笔
+                </span>
+              </div>
+            )}
           </section>
 
           {/* Daily grouped transaction stream with CategoryIcon tiles */}
@@ -463,53 +571,134 @@ export function TransactionListView({
                     </div>
                   </div>
                   <div className="divide-y divide-[#F0F3EE]">
-                    {group.items.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => onEdit(item)}
-                        className="w-full text-left px-4 sm:px-5 py-3.5 hover:bg-[#F9FAF8] active:bg-[#F1F4F0] transition-colors flex items-start gap-3.5 cursor-pointer"
-                      >
-                        <div className="pt-0.5">
-                          <CategoryIcon category={item.category} size="md" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-baseline justify-between gap-3">
-                            <span className="text-sm font-semibold text-[#16211C] truncate">
-                              {item.title}
-                            </span>
-                            <span
-                              className={`text-sm sm:text-base font-bold tabular-nums whitespace-nowrap shrink-0 ${
-                                item.type === 'income' ? 'text-[#1B6B50]' : 'text-[#16211C]'
-                              }`}
-                            >
-                              {item.type === 'income' ? '+' : '-'}
-                              {formatMoney(item.amount, settings.hideAmounts)}
-                            </span>
+                    {group.items.map((item) => {
+                      const isSelected = selectedIds.has(item.id);
+                      const isConfirming = confirmDeleteId === item.id;
+
+                      return (
+                        <div
+                          key={item.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => {
+                            if (selectMode) {
+                              toggleSelectOne(item.id);
+                            } else if (!isConfirming) {
+                              onEdit(item);
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              if (selectMode) toggleSelectOne(item.id);
+                              else if (!isConfirming) onEdit(item);
+                            }
+                          }}
+                          className={`w-full text-left px-3.5 sm:px-5 py-3.5 transition-colors flex items-start gap-3 cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#FEF3F2]/75'
+                              : 'hover:bg-[#F9FAF8] active:bg-[#F1F4F0]'
+                          }`}
+                        >
+                          {selectMode && (
+                            <div className="pt-2 pr-0.5 shrink-0">
+                              <span
+                                className={`w-5 h-5 rounded-md border flex items-center justify-center transition-colors ${
+                                  isSelected
+                                    ? 'bg-[#B42318] border-[#B42318] text-white'
+                                    : 'bg-white border-[#CBD3CC]'
+                                }`}
+                              >
+                                {isSelected && <Check className="w-3.5 h-3.5" />}
+                              </span>
+                            </div>
+                          )}
+
+                          <div className="pt-0.5 shrink-0">
+                            <CategoryIcon category={item.category} size="md" />
                           </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[#5F6C66]">
-                            <span>{item.category}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>{item.member}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>{item.scope === 'public' ? '公账' : '私账'}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>{SOURCE_LABELS[item.source] || item.source}</span>
-                            {item.ledger !== settings.ledgers[0] && (
-                              <>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="text-sm font-semibold text-[#16211C] truncate">
+                                {item.title}
+                              </span>
+                              <span
+                                className={`text-sm sm:text-base font-bold tabular-nums whitespace-nowrap shrink-0 ${
+                                  item.type === 'income' ? 'text-[#1B6B50]' : 'text-[#16211C]'
+                                }`}
+                              >
+                                {item.type === 'income' ? '+' : '-'}
+                                {formatMoney(item.amount, settings.hideAmounts)}
+                              </span>
+                            </div>
+
+                            <div className="mt-1 flex items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[#5F6C66] min-w-0">
+                                <span>{item.category}</span>
                                 <span aria-hidden="true">·</span>
-                                <span>{item.ledger}</span>
-                              </>
+                                <span>{item.member}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>{item.scope === 'public' ? '公账' : '私账'}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>{SOURCE_LABELS[item.source] || item.source}</span>
+                                {item.ledger !== settings.ledgers[0] && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span>{item.ledger}</span>
+                                  </>
+                                )}
+                              </div>
+
+                              {!selectMode && !isConfirming && (
+                                <button
+                                  type="button"
+                                  aria-label={`删除 ${item.title}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConfirmDeleteId(item.id);
+                                  }}
+                                  className="min-w-[32px] min-h-[32px] -mr-1.5 rounded-lg flex items-center justify-center text-[#8C9891] hover:text-[#B42318] hover:bg-[#FEF3F2] transition-colors shrink-0 cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
+
+                            {item.note && (
+                              <p className="mt-1 text-xs text-[#4C5953] line-clamp-2">
+                                {item.note}
+                              </p>
+                            )}
+
+                            {!selectMode && isConfirming && (
+                              <div
+                                className="mt-2.5 flex items-center justify-end gap-2"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <span className="text-xs text-[#B42318] mr-auto">确认删除这笔记录？</span>
+                                <button
+                                  type="button"
+                                  disabled={deleting}
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="min-h-[34px] px-3 rounded-lg border border-[#DCE2DA] bg-white text-xs font-medium text-[#33403A] cursor-pointer"
+                                >
+                                  取消
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={deleting}
+                                  onClick={() => handleConfirmSingleDelete(item.id)}
+                                  className="min-h-[34px] px-3 rounded-lg bg-[#B42318] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                                >
+                                  {deleting ? '删除中…' : '确认删除'}
+                                </button>
+                              </div>
                             )}
                           </div>
-                          {item.note && (
-                            <p className="mt-1.5 text-xs text-[#4C5953] line-clamp-2">
-                              {item.note}
-                            </p>
-                          )}
                         </div>
-                      </button>
-                    ))}
+                      );
+                    })}
                   </div>
                 </section>
               ))}
@@ -552,6 +741,48 @@ export function TransactionListView({
             </section>
           )}
       </div>
+
+      {/* Sticky batch delete action bar positioned cleanly above bottom 5-tab navigation */}
+      {selectMode && selectedIds.size > 0 && (
+        <div className="fixed bottom-[64px] left-1/2 -translate-x-1/2 w-full max-w-[460px] px-4 z-30 no-print">
+          <div className="rounded-2xl bg-[#16211C] text-white px-4 py-3 shadow-xl flex items-center justify-between gap-2">
+            <span className="text-xs font-medium tabular-nums truncate">
+              {confirmBatchDelete
+                ? `确认永久删除这 ${selectedIds.size} 笔？`
+                : `已选 ${selectedIds.size} 笔账目`}
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => {
+                  if (confirmBatchDelete) setConfirmBatchDelete(false);
+                  else toggleSelectMode();
+                }}
+                className="min-h-[36px] px-3 rounded-xl bg-white/12 text-xs font-medium text-white cursor-pointer"
+              >
+                {confirmBatchDelete ? '返回' : '取消'}
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => {
+                  if (confirmBatchDelete) handleConfirmBatchDelete();
+                  else setConfirmBatchDelete(true);
+                }}
+                className="min-h-[36px] px-3.5 rounded-xl bg-[#D92D20] text-xs font-semibold text-white cursor-pointer disabled:opacity-60 inline-flex items-center gap-1"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {deleting
+                  ? '删除中…'
+                  : confirmBatchDelete
+                    ? `确认删除(${selectedIds.size})`
+                    : `删除(${selectedIds.size})`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

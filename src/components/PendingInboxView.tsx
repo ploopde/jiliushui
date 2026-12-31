@@ -875,10 +875,10 @@ export function PendingInboxView({
             <button
               type="submit"
               disabled={parsing}
-              className="min-h-[44px] px-5 rounded-xl bg-[#1B6B50] text-white text-sm font-semibold hover:bg-[#14533E] shadow-[0_8px_18px_-10px_rgba(27,107,80,0.6)] transition-all flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              className="min-w-0 w-full overflow-hidden min-h-[44px] px-2.5 rounded-xl bg-[#1B6B50] text-white text-[13px] font-semibold hover:bg-[#14533E] shadow-[0_8px_18px_-10px_rgba(27,107,80,0.6)] transition-all flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
             >
               <Smartphone className="w-4 h-4 shrink-0" />
-              {parsing ? '正在提取…' : '自动提取账单'}
+              <span className="truncate">{parsing ? '正在提取…' : '提取文字账单'}</span>
             </button>
 
             <input
@@ -893,10 +893,10 @@ export function PendingInboxView({
               type="button"
               disabled={parsing}
               onClick={() => handleCameraOrGallery('camera')}
-              className="min-h-[44px] px-4 rounded-xl bg-[#E9F4EE] border border-[#CBE5D8] text-[#1B6B50] text-sm font-semibold hover:bg-[#D8EDE1] transition-colors flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              className="min-w-0 w-full overflow-hidden min-h-[44px] px-2.5 rounded-xl bg-[#E9F4EE] border border-[#CBE5D8] text-[#1B6B50] text-[13px] font-semibold hover:bg-[#D8EDE1] transition-colors flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
             >
               <Camera className="w-4 h-4 shrink-0" />
-              {parsing ? '识别中…' : '拍照识小票'}
+              <span className="truncate">{parsing ? '识别中…' : '拍照识小票'}</span>
             </button>
 
             <input
@@ -910,10 +910,10 @@ export function PendingInboxView({
               type="button"
               disabled={parsing}
               onClick={() => handleCameraOrGallery('photos')}
-              className="min-h-[44px] px-4 rounded-xl bg-white border border-[#DCE2DA] text-[#16211C] text-sm font-medium hover:bg-[#F7F8F6] transition-colors flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              className="min-w-0 w-full overflow-hidden min-h-[44px] px-2.5 rounded-xl bg-white border border-[#DCE2DA] text-[#16211C] text-[13px] font-medium hover:bg-[#F7F8F6] transition-colors flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
             >
               <ImageIcon className="w-4 h-4 text-[#1B6B50] shrink-0" />
-              选截图/相册识账单
+              <span className="truncate">选截图/相册</span>
             </button>
 
             <input
@@ -927,10 +927,10 @@ export function PendingInboxView({
               type="button"
               disabled={parsing}
               onClick={() => csvInputRef.current?.click()}
-              className="min-h-[44px] px-4 rounded-xl bg-white border border-[#DCE2DA] text-[#16211C] text-sm font-medium hover:bg-[#F7F8F6] transition-colors flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              className="min-w-0 w-full overflow-hidden min-h-[44px] px-2.5 rounded-xl bg-white border border-[#DCE2DA] text-[#16211C] text-[13px] font-medium hover:bg-[#F7F8F6] transition-colors flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
             >
               <FileSpreadsheet className="w-4 h-4 text-[#1B6B50] shrink-0" />
-              导入微信/支付宝 CSV
+              <span className="truncate">导入账单 CSV</span>
             </button>
           </div>
           <p className="text-[11px] text-[#6B7872] leading-relaxed">

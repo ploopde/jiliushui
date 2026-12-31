@@ -443,6 +443,30 @@ function LedgerApp() {
     }
   };
 
+  const handleBatchDeleteTransactions = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    if (localMode) {
+      const dropSet = new Set(ids);
+      setTransactions((prev) => prev.filter((t) => !dropSet.has(t.id)));
+      showToast(`已删除 ${ids.length} 笔记录`);
+      return;
+    }
+    if (!uid || !db) return;
+    try {
+      for (let i = 0; i < ids.length; i += 400) {
+        const batch = writeBatch(db);
+        const chunk = ids.slice(i, i + 400);
+        for (const id of chunk) {
+          batch.delete(doc(db, 'users', uid, 'transactions', id));
+        }
+        await batch.commit();
+      }
+      showToast(`已删除 ${ids.length} 笔记录`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${uid}/transactions`);
+    }
+  };
+
   const handleAddPendingItems = async (
     items: Array<{
       type: EntryType;
@@ -1018,6 +1042,8 @@ function LedgerApp() {
               setEditingTx(tx);
               setSheetOpen(true);
             }}
+            onDelete={handleDeleteTransaction}
+            onBatchDelete={handleBatchDeleteTransactions}
             onOpenPending={() => setTab('pending')}
             onOpenAnalytics={() => setTab('analytics')}
             onPostRecurring={handlePostRecurring}

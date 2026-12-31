@@ -149,16 +149,448 @@ function extractTitle(line: string, category: string, bankTag: string): string {
   return bankTag ? `${bankTag}${category}` : category;
 }
 
+function stripColorTags(s: string): string {
+  return s.replace(/\[(?:红|绿)\]/g, '').trim();
+}
+
+function parseAmountNum(raw: string): number {
+  const n = Number(raw.replace(/,/g, ''));
+  if (!Number.isFinite(n) || n <= 0 || n > 100000000) return 0;
+  return Math.round(n * 100) / 100;
+}
+
+const CHANNEL_PREFIX_RE =
+  /^(?:小额普通|网上快捷支付|快捷支付|银联代收|银联代付|跨行转入|跨行转出|同行转入|同行转出|网银转账|手机银行|代发代扣|ATM取款|POS消费|无卡消费|协议支付|财付通代扣|支付宝代扣)\s*$/;
+
+const STATEMENT_NOISE_RE =
+  /^(?:交易明细|收支明细|账单明细|流水明细|流水打印|筛选|全部|收入|支出|明细|借记卡|储蓄卡|信用卡|长城电子借记卡|电子借记卡|活期一本通|人民币元|人民币|CNY|RMB|返回|更多|查询|导出|\d{1,2}:\d{2}|[IⅠIIⅡⅢV]+\s*类账户|.*类账户.*|\d{4}\s*[*＊•·]{2,}\s*\d{4}|周[一二三四五六日天]|结息)$/i;
+
+function detectBankFromCardOrHeader(text: string): string {
+  const direct = detectBankTag(text);
+  if (direct) return direct;
+  if (/长城电子借记卡|长城卡|中银/.test(text)) return '中国银行';
+  if (/牡丹卡|灵通卡|融e/.test(text)) return '工商银行';
+  if (/龙卡/.test(text)) return '建设银行';
+  if (/金穗/.test(text)) return '农业银行';
+  if (/一卡通|葵花/.test(text)) return '招商银行';
+  return '';
+}
+
+function extractHeaderCardTail(text: string): string {
+  const masked = text.match(/\b\d{4}\s*[*＊•·]{2,}\s*(\d{4})\b/);
+  if (masked?.[1]) return masked[1];
+  const tail = text.match(/尾号\s*(\d{4})/);
+  return tail?.[1] || '';
+}
+
+function looksLikeBankStatement(lines: string[], fullText: string): boolean {
+  const balanceLineCount = lines.filter((l) => /余额\s*[:：]?\s*[¥￥]?\s*[\d,]+(?:\.\d{1,2})?/.test(l)).length;
+  if (balanceLineCount >= 2) return true;
+  if (
+    /交易明细|收支明细|流水打印|人民币元|小额普通|网上快捷支付/.test(fullText) &&
+    (balanceLineCount >= 1 || /\[(?:红|绿)\]/.test(fullText))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+interface ParsedStatementRow {
+  headerParts: string[];
+  balance: number | null;
+  amount: number;
+  explicitSign: '+' | '-' | null;
+  colorHint: 'red' | 'green' | null;
+  yearMonth: string;
+  day: number | null;
+  rawLine: string;
+}
+
+function parseBankStatementAmountFromSegment(seg: string): {
+  amount: number;
+  explicitSign: '+' | '-' | null;
+  colorHint: 'red' | 'green' | null;
+} | null {
+  if (/余额/.test(seg)) return null;
+  const colorHint: 'red' | 'green' | null = /\[红\]/.test(seg)
+    ? 'red'
+    : /\[绿\]/.test(seg)
+      ? 'green'
+      : null;
+  const clean = normalizeNumericText(stripColorTags(seg));
+  // Ignore masked card numbers or bare year/month strings like 2026.12
+  if (/\d{4}\s*[*＊•·]{2,}\s*\d{4}/.test(clean)) return null;
+  if (/^20\d{2}[./年-]\d{1,2}$/.test(clean.trim())) return null;
+
+  const signedRe = new RegExp(`(?:人民币元?|CNY|RMB|¥|￥)?\\s*([+-])\\s*${AMOUNT_NUM}(?![-\\d])`, 'i');
+  const sm = clean.match(signedRe);
+  if (sm?.[2]) {
+    const val = parseAmountNum(sm[2]);
+    if (val > 0) {
+      return { amount: val, explicitSign: sm[1] === '-' ? '-' : '+', colorHint };
+    }
+  }
+
+  const currencyRe = new RegExp(`(?:人民币元?|CNY|RMB|¥|￥)\\s*${AMOUNT_NUM}`, 'i');
+  const cm = clean.match(currencyRe);
+  if (cm?.[1]) {
+    const val = parseAmountNum(cm[1]);
+    if (val > 0) return { amount: val, explicitSign: null, colorHint };
+  }
+
+  // Bare decimal amount in its own cell (e.g. "1,600.00" or "421.40")
+  const bareRe = new RegExp(`^${AMOUNT_NUM}\\s*元?$`);
+  const bm = clean.trim().match(bareRe);
+  if (bm?.[1] && (bm[1].includes('.') || bm[1].includes(',') || colorHint !== null)) {
+    const val = parseAmountNum(bm[1]);
+    if (val > 0) return { amount: val, explicitSign: null, colorHint };
+  }
+
+  return null;
+}
+
+function cleanCounterpartyTitle(parts: string[], bankTag: string, category: string): string {
+  const cleaned = parts
+    .map((p) => stripColorTags(p).trim())
+    .filter((p) => p.length > 0)
+    .filter((p) => !STATEMENT_NOISE_RE.test(p))
+    .filter((p) => !/^(?:余额|人民币|CNY|RMB)/i.test(p))
+    .filter((p) => !/^[\d,.\s+-¥￥]+$/.test(p));
+
+  const specific = cleaned.filter((p) => !CHANNEL_PREFIX_RE.test(p));
+  const picked = specific[specific.length - 1] || specific[0] || cleaned[cleaned.length - 1] || '';
+  const trimmed = picked
+    .replace(/(?:\.{2,}|…+)$/g, '')
+    .replace(/^[-—:：\s]+/, '')
+    .trim();
+  if (trimmed.length >= 2) return trimmed.slice(0, 32);
+  return bankTag ? `${bankTag}${category}` : category;
+}
+
+function parseBankStatementScreenshot(
+  rawLines: string[],
+  members: string[],
+  defaultLedger: string
+): LocalParsedDraft[] {
+  const fallbackDate = todayIso();
+  const cleanFullText = stripColorTags(rawLines.join('\n'));
+  const bankTag = detectBankFromCardOrHeader(cleanFullText);
+  const cardTail = extractHeaderCardTail(cleanFullText);
+
+  let currentYearMonth = fallbackDate.slice(0, 7);
+  let currentDay: number | null = null;
+  let pendingHeaderParts: string[] = [];
+  let pendingChannelParts: string[] = [];
+  const rows: ParsedStatementRow[] = [];
+
+  for (const rawLine of rawLines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    const cleanLine = normalizeNumericText(stripColorTags(trimmed));
+
+    // Update year-month header like "2026.12", "2026.12 | 筛选", "2026年12月"
+    const ymMatch = cleanLine.match(/(20\d{2})\s*[./年-]\s*(\d{1,2})(?!\s*[./月\d-])/);
+    if (ymMatch && !/余额|人民币|\d{1,2}:\d{2}/.test(cleanLine)) {
+      const mNum = Number(ymMatch[2]);
+      if (mNum >= 1 && mNum <= 12) {
+        currentYearMonth = `${ymMatch[1]}-${String(mNum).padStart(2, '0')}`;
+        // Reset day when entering a new month section
+        currentDay = null;
+      }
+      continue;
+    }
+
+    // Ignore status bar / card header / top toolbar lines
+    if (/^\d{1,2}:\d{2}\b/.test(cleanLine) || /\d{4}\s*[*＊•·]{2,}\s*\d{4}/.test(cleanLine)) {
+      continue;
+    }
+    if (/长城电子借记卡|电子借记卡|I类账户|II类账户|交易明细|流水打印/.test(cleanLine)) {
+      continue;
+    }
+
+    // Standalone day badge line, e.g. "23 周三", "23 | 周三", "23", "12-23", "12月23日"
+    const fullMdLine = cleanLine.match(/^(\d{1,2})[-月/](\d{1,2})日?(?:\s*\|?\s*周[一二三四五六日天])?$/);
+    if (fullMdLine) {
+      const mNum = Number(fullMdLine[1]);
+      const dNum = Number(fullMdLine[2]);
+      if (mNum >= 1 && mNum <= 12 && dNum >= 1 && dNum <= 31) {
+        currentYearMonth = `${currentYearMonth.slice(0, 4)}-${String(mNum).padStart(2, '0')}`;
+        currentDay = dNum;
+        continue;
+      }
+    }
+    const dayOnlyLine = cleanLine.match(/^(\d{1,2})(?:日)?(?:\s*[|·]?\s*周[一二三四五六日天])?$/);
+    if (dayOnlyLine) {
+      const dNum = Number(dayOnlyLine[1]);
+      if (dNum >= 1 && dNum <= 31) {
+        currentDay = dNum;
+        continue;
+      }
+    }
+    if (/^周[一二三四五六日天]$/.test(cleanLine)) continue;
+
+    // Split row into columns by " | " emitted by AutoCapturePlugin
+    const segments = trimmed.split(/\s*\|\s*/).map((s) => s.trim()).filter(Boolean);
+    const workingSegs: string[] = [];
+    for (let si = 0; si < segments.length; si++) {
+      const sc = normalizeNumericText(stripColorTags(segments[si]));
+      if (si <= 1) {
+        const mdCell = sc.match(/^(\d{1,2})[-月/](\d{1,2})日?$/);
+        if (mdCell) {
+          const mNum = Number(mdCell[1]);
+          const dNum = Number(mdCell[2]);
+          if (mNum >= 1 && mNum <= 12 && dNum >= 1 && dNum <= 31) {
+            currentYearMonth = `${currentYearMonth.slice(0, 4)}-${String(mNum).padStart(2, '0')}`;
+            currentDay = dNum;
+            continue;
+          }
+        }
+        const dayCell = sc.match(/^(\d{1,2})(?:日)?(?:\s*周[一二三四五六日天])?$/);
+        if (dayCell && segments.length > 1) {
+          const dNum = Number(dayCell[1]);
+          if (dNum >= 1 && dNum <= 31) {
+            currentDay = dNum;
+            continue;
+          }
+        }
+      }
+      if (/^周[一二三四五六日天]$/.test(sc)) continue;
+      if (/^(?:筛选|流水打印|交易明细|HD|5G|4G)$/i.test(sc)) continue;
+      workingSegs.push(segments[si]);
+    }
+    if (workingSegs.length === 0) continue;
+
+    // Extract balance if present on any segment
+    let rowBalance: number | null = null;
+    const nonBalanceSegs: string[] = [];
+    const balRe = new RegExp(`余额\\s*[:：]?\\s*[¥￥]?\\s*${AMOUNT_NUM}`);
+    for (const seg of workingSegs) {
+      const sc = normalizeNumericText(stripColorTags(seg));
+      const bm = sc.match(balRe);
+      if (bm?.[1]) {
+        const bVal = parseAmountNum(bm[1]);
+        if (bVal > 0) rowBalance = bVal;
+        // Handle case where balance AND currency/amount got merged in one OCR token
+        const remainder = seg.replace(new RegExp(`余额\\s*[:：]?\\s*[¥￥]?\\s*${AMOUNT_NUM}`), '').trim();
+        if (remainder) nonBalanceSegs.push(remainder);
+      } else {
+        nonBalanceSegs.push(seg);
+      }
+    }
+
+    // Try extracting transaction amount from non-balance segments
+    let foundAmount: {
+      amount: number;
+      explicitSign: '+' | '-' | null;
+      colorHint: 'red' | 'green' | null;
+    } | null = null;
+    const textSegs: string[] = [];
+    for (const seg of nonBalanceSegs) {
+      if (!foundAmount) {
+        const parsed = parseBankStatementAmountFromSegment(seg);
+        if (parsed) {
+          foundAmount = parsed;
+          continue;
+        }
+      }
+      const sc = stripColorTags(seg);
+      if (sc && !/^(?:人民币元?|CNY|RMB|¥|￥)$/i.test(sc)) {
+        textSegs.push(sc);
+      }
+    }
+
+    if (foundAmount) {
+      const combinedHeaders = [...pendingChannelParts, ...pendingHeaderParts, ...textSegs];
+      rows.push({
+        headerParts: combinedHeaders,
+        balance: rowBalance,
+        amount: foundAmount.amount,
+        explicitSign: foundAmount.explicitSign,
+        colorHint: foundAmount.colorHint,
+        yearMonth: currentYearMonth,
+        day: currentDay,
+        rawLine: stripColorTags(
+          [...pendingHeaderParts.slice(-2), workingSegs.join(' ')].filter(Boolean).join(' ')
+        ),
+      });
+      pendingHeaderParts = [];
+      pendingChannelParts = [];
+    } else if (rowBalance !== null) {
+      // Balance-only line right below an amount line
+      if (rows.length > 0 && rows[rows.length - 1].balance === null) {
+        rows[rows.length - 1].balance = rowBalance;
+      }
+    } else {
+      // Header/counterparty line sitting right above the balance+amount row
+      const meaningful = textSegs.filter((s) => !STATEMENT_NOISE_RE.test(s) && s.length >= 2);
+      if (meaningful.length > 0) {
+        for (const m of meaningful) {
+          if (CHANNEL_PREFIX_RE.test(m)) pendingChannelParts.push(m);
+          else pendingHeaderParts.push(m);
+        }
+        // Keep buffer bounded so old headers never bleed across rows
+        if (pendingHeaderParts.length > 3) pendingHeaderParts = pendingHeaderParts.slice(-3);
+        if (pendingChannelParts.length > 2) pendingChannelParts = pendingChannelParts.slice(-2);
+      }
+    }
+  }
+
+  if (rows.length === 0) return [];
+
+  // Backfill missing days for top rows whose day badge scrolled slightly above screen edge
+  const firstSeenDay = rows.find((r) => r.day !== null)?.day ?? null;
+  if (firstSeenDay !== null) {
+    for (const r of rows) {
+      if (r.day === null) r.day = firstSeenDay;
+      else break;
+    }
+  }
+
+  // Detect whether list is newest-first (standard in Chinese bank apps) using running balance votes
+  let newestVotes = 0;
+  let oldestVotes = 0;
+  for (let i = 0; i < rows.length - 1; i++) {
+    const cur = rows[i];
+    const nxt = rows[i + 1];
+    if (cur.balance === null || nxt.balance === null) continue;
+    const diff = cur.balance - nxt.balance; // positive if newest-first income or oldest-first expense
+    const knownSign: 1 | -1 | 0 =
+      cur.explicitSign === '+'
+        ? 1
+        : cur.explicitSign === '-'
+          ? -1
+          : cur.colorHint === 'red'
+            ? 1
+            : cur.colorHint === 'green'
+              ? -1
+              : 0;
+    if (knownSign !== 0) {
+      if (Math.abs(diff - knownSign * cur.amount) <= 0.05) newestVotes++;
+    }
+    const nxtSign: 1 | -1 | 0 =
+      nxt.explicitSign === '+'
+        ? 1
+        : nxt.explicitSign === '-'
+          ? -1
+          : nxt.colorHint === 'red'
+            ? 1
+            : nxt.colorHint === 'green'
+              ? -1
+              : 0;
+    if (nxtSign !== 0) {
+      if (Math.abs(nxt.balance - cur.balance - nxtSign * nxt.amount) <= 0.05) oldestVotes++;
+    }
+  }
+  const newestFirst = oldestVotes > newestVotes ? false : true;
+
+  const drafts: LocalParsedDraft[] = [];
+  const member = members[0] || '公账';
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+
+    // 4-layer income/expense direction:
+    // (1) explicit +/- sign -> (2) running balance delta math -> (3) pixel color tag -> (4) keywords
+    let type: 'income' | 'expense' | null = null;
+    let verifiedByBalance = false;
+
+    if (row.explicitSign === '-') type = 'expense';
+    else if (row.explicitSign === '+') type = 'income';
+
+    if (!type && row.balance !== null) {
+      const refRow = newestFirst ? rows[i + 1] : rows[i - 1];
+      if (refRow && refRow.balance !== null) {
+        const delta = row.balance - refRow.balance;
+        if (Math.abs(delta - row.amount) <= 0.05) {
+          type = 'income';
+          verifiedByBalance = true;
+        } else if (Math.abs(delta + row.amount) <= 0.05) {
+          type = 'expense';
+          verifiedByBalance = true;
+        }
+      }
+    }
+
+    if (!type) {
+      if (row.colorHint === 'red') type = 'income';
+      else if (row.colorHint === 'green') type = 'expense';
+    }
+
+    const joinedHeader = row.headerParts.join(' ');
+    if (!type) {
+      if (
+        /工资|薪资|入账|转入|到账|结息|利息|退税|报销|返现|分红|收款|退款|代发|解放军|武装警察|补贴|津贴/.test(
+          joinedHeader
+        ) &&
+        !/支付|消费|扣款|红包|扫二维码|转出|还款|取现/.test(joinedHeader)
+      ) {
+        type = 'income';
+      } else {
+        type = 'expense';
+      }
+    }
+
+    const date =
+      row.day !== null
+        ? `${row.yearMonth}-${String(row.day).padStart(2, '0')}`
+        : fallbackDate;
+
+    const category = detectCategory(type, joinedHeader);
+    const title = cleanCounterpartyTitle(row.headerParts, bankTag, category);
+    const channelLabel = row.headerParts.find((p) => CHANNEL_PREFIX_RE.test(p)) || '';
+
+    const noteParts: string[] = [];
+    if (bankTag) noteParts.push(cardTail ? `${bankTag}(${cardTail})` : bankTag);
+    else noteParts.push('银行截图识别');
+    if (row.balance !== null) {
+      noteParts.push(`余额 ${row.balance.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+    }
+    if (channelLabel) noteParts.push(channelLabel);
+    if (verifiedByBalance) noteParts.push('余额差已校验');
+
+    let confidence = 0.84;
+    if (verifiedByBalance || row.explicitSign !== null) confidence += 0.1;
+    else if (row.colorHint !== null) confidence += 0.06;
+    if (title !== category) confidence += 0.03;
+    confidence = Math.min(0.98, Math.round(confidence * 100) / 100);
+
+    drafts.push({
+      type,
+      amount: row.amount,
+      category,
+      title: title.slice(0, 80),
+      date,
+      source: 'bank',
+      note: noteParts.join(' · ').slice(0, 300),
+      rawText: row.rawLine.slice(0, 600),
+      confidence,
+      member,
+      scope: 'public',
+      ledger: defaultLedger || '日常家庭账',
+    });
+  }
+
+  return drafts;
+}
+
 export function parseNotificationsLocally(
   rawInput: string,
   members: string[],
   defaultLedger: string,
   forcedSource?: Exclude<EntrySource, 'recurring'>
 ): LocalParsedDraft[] {
-  const fallbackDate = todayIso();
-  const segments = rawInput
+  const rawLines = rawInput
     .split(/\r?\n+/)
-    .map((s) => s.replace(/^\s*\d{1,2}(?:[、)）]|\.(?!\d))\s*/, '').trim())
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  if (!forcedSource && looksLikeBankStatement(rawLines, rawInput)) {
+    const stmt = parseBankStatementScreenshot(rawLines, members, defaultLedger);
+    if (stmt.length > 0) return stmt;
+  }
+
+  const fallbackDate = todayIso();
+  const segments = rawLines
+    .map((s) => stripColorTags(s).replace(/^\s*\d{1,2}(?:[、)）]|\.(?!\d))\s*/, '').trim())
     .filter((s) => s.length >= 3);
 
   const drafts: LocalParsedDraft[] = [];
@@ -239,8 +671,8 @@ function looksLikeSingleReceipt(lines: string[], fullText: string): boolean {
 }
 
 function extractReceiptTotalAmount(rawLines: string[], rawFullText: string): number {
-  const lines = rawLines.map(normalizeNumericText);
-  const fullText = normalizeNumericText(rawFullText);
+  const lines = rawLines.map((l) => normalizeNumericText(stripColorTags(l)));
+  const fullText = normalizeNumericText(stripColorTags(rawFullText));
 
   const numFrom = (s: string): number => {
     const m = s.match(new RegExp(AMOUNT_NUM));
@@ -308,7 +740,7 @@ function extractReceiptTotalAmount(rawLines: string[], rawFullText: string): num
 function extractReceiptMerchant(lines: string[], category: string, bankTag: string): string {
   // Explicit labels common on WeChat Pay / Alipay / Bank receipt screenshots
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
+    const line = stripColorTags(lines[i]).trim();
     const labelMatch = line.match(
       /^(?:商户全称|收款方|交易对方|商户名称|商品|门店|商家)\s*[:：]?\s*(.*)$/
     );
@@ -317,7 +749,7 @@ function extractReceiptMerchant(lines: string[], category: string, bankTag: stri
       if (inline.length >= 2 && inline.length <= 28 && !RECEIPT_BOILERPLATE_RE.test(inline)) {
         return inline;
       }
-      const next = (lines[i + 1] || '').trim();
+      const next = stripColorTags(lines[i + 1] || '').trim();
       if (next.length >= 2 && next.length <= 28 && !RECEIPT_BOILERPLATE_RE.test(next)) {
         return next;
       }
@@ -325,8 +757,8 @@ function extractReceiptMerchant(lines: string[], category: string, bankTag: stri
   }
 
   // Top 1..4 lines on a paper receipt usually contain the store name
-  for (const line of lines.slice(0, 5)) {
-    const clean = line.trim().replace(/[•·]+/g, ' ').trim();
+  for (const raw of lines.slice(0, 5)) {
+    const clean = stripColorTags(raw).trim().replace(/[•·]+/g, ' ').trim();
     if (
       clean.length >= 2 &&
       clean.length <= 22 &&
@@ -353,9 +785,16 @@ export function parseReceiptOrScreenshotText(
   if (lines.length === 0) return [];
 
   const fullText = lines.join('\n');
+  const cleanFullText = stripColorTags(fullText);
 
-  // If it does NOT look like a single receipt/payment detail screenshot, try multi-line statement parsing first
-  if (!looksLikeSingleReceipt(lines, fullText)) {
+  // Priority 1: Multi-row bank statement screenshot (e.g. Bank of China / ICBC / CCB / ABC / CMB)
+  if (looksLikeBankStatement(lines, fullText)) {
+    const stmt = parseBankStatementScreenshot(lines, members, defaultLedger);
+    if (stmt.length > 0) return stmt;
+  }
+
+  // Priority 2: Multi-line notification/bill list
+  if (!looksLikeSingleReceipt(lines, cleanFullText)) {
     const multi = parseNotificationsLocally(fullText, members, defaultLedger);
     if (multi.length > 0) {
       return multi.map((d) => ({
@@ -366,31 +805,35 @@ export function parseReceiptOrScreenshotText(
     }
   }
 
-  // Single paper receipt or WeChat/Alipay payment detail screenshot
+  // Priority 3: Single paper receipt or WeChat/Alipay payment detail screenshot
   const amount = extractReceiptTotalAmount(lines, fullText);
   if (amount <= 0) {
-    // Final fallback to line-by-line parser
     return parseNotificationsLocally(fullText, members, defaultLedger);
   }
 
   const fallbackDate = todayIso();
-  const date = extractDate(fullText, fallbackDate);
+  const date = extractDate(cleanFullText, fallbackDate);
 
+  const hasRedAmount = /\[红\][^\d|\n]{0,10}\d/.test(fullText);
+  const hasGreenAmount = /\[绿\][^\d|\n]{0,10}[-+]?\d/.test(fullText);
   const isIncome =
-    /(?:收款成功|已收款|收到转账|已入账|工资条|实发工资|入账金额|\+\s*\d+\.\d{2})/.test(fullText) &&
-    !/(?:支付成功|付款成功|实付|应付|消费|扣款|找零)/.test(fullText);
-  const type: 'income' | 'expense' = isIncome ? 'income' : 'expense';
+    /(?:收款成功|已收款|收到转账|已入账|工资条|实发工资|入账金额|\+\s*\d+\.\d{2})/.test(cleanFullText) ||
+    (hasRedAmount && !hasGreenAmount && !/(?:支付成功|付款成功|实付|应付|消费|扣款|找零)/.test(cleanFullText));
+  const type: 'income' | 'expense' =
+    isIncome && !/(?:支付成功|付款成功|实付|应付|消费|扣款|找零)/.test(cleanFullText)
+      ? 'income'
+      : 'expense';
 
-  const bankTag = detectBankTag(fullText);
-  const source: Exclude<EntrySource, 'recurring'> = /微信支付|零钱通|零钱|财付通|微信转账/.test(fullText)
+  const bankTag = detectBankTag(cleanFullText);
+  const source: Exclude<EntrySource, 'recurring'> = /微信支付|零钱通|零钱|财付通|微信转账/.test(cleanFullText)
     ? 'wechat'
-    : /支付宝|花呗|余额宝|蚂蚁/.test(fullText)
+    : /支付宝|花呗|余额宝|蚂蚁/.test(cleanFullText)
       ? 'alipay'
-      : bankTag && /交易明细|动账|电子回单/.test(fullText)
+      : bankTag && /交易明细|动账|电子回单/.test(cleanFullText)
         ? 'bank'
         : 'receipt';
 
-  const category = detectCategory(type, fullText);
+  const category = detectCategory(type, cleanFullText);
   const title = extractReceiptMerchant(lines, category, bankTag);
 
   const member = members[0] || '公账';
@@ -402,7 +845,7 @@ export function parseReceiptOrScreenshotText(
   noteParts.push('请核实金额与分类');
 
   let confidence = 0.76;
-  if (/(实付|实收|合计|总计|支付成功|付款成功)/.test(fullText)) confidence += 0.12;
+  if (/(实付|实收|合计|总计|支付成功|付款成功)/.test(cleanFullText)) confidence += 0.12;
   if (category !== '其他支出' && category !== '其他收入') confidence += 0.06;
   confidence = Math.min(0.95, Math.round(confidence * 100) / 100);
 
@@ -415,7 +858,7 @@ export function parseReceiptOrScreenshotText(
       date,
       source,
       note: noteParts.join(' · ').slice(0, 300),
-      rawText: lines.slice(0, 12).join(' / ').slice(0, 600),
+      rawText: lines.slice(0, 12).map(stripColorTags).join(' / ').slice(0, 600),
       confidence,
       member,
       scope: 'public',
