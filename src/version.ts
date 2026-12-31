@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.5.2';
-export const APP_VERSION_CODE = 10502;
-export const APP_SEMVER = '1.5.2';
+export const APP_VERSION = 'v1.5.3';
+export const APP_VERSION_CODE = 10503;
+export const APP_SEMVER = '1.5.3';
 export const APP_BUILD_DATE = '2026-12-31';
 
 export interface VersionEntry {
@@ -11,6 +11,15 @@ export interface VersionEntry {
 }
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.5.3',
+    date: '2026-12-31',
+    title: '东方留白极简桌面图标升级',
+    notes: [
+      '重新设计“家流水”桌面图标：大幅留白（超过 70% 呼吸空间），一笔飞檐屋脊 + 一笔清流柔波 + 一枚温润金点，象征“家和安稳、细水长流、岁岁有余”',
+      '同步更新网页图标与安卓各尺寸桌面图标及自适应底色，在圆形、圆角方形等不同手机桌面上都舒展耐看',
+    ],
+  },
   {
     version: 'v1.5.2',
     date: '2026-12-31',

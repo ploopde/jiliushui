@@ -148,7 +148,7 @@ if (fs.existsSync(iconSrcDir) && fs.existsSync(resDir)) {
   fs.mkdirSync(valuesDir, { recursive: true });
   fs.writeFileSync(
     path.join(valuesDir, 'ic_launcher_background.xml'),
-    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#14543F</color>\n</resources>\n`
+    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#1C5546</color>\n</resources>\n`
   );
 
   const anydpiDir = path.join(resDir, 'mipmap-anydpi-v26');
