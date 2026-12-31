@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 
 export interface CapturedRawEvent {
   id: string;
@@ -13,8 +14,12 @@ export interface CapturedRawEvent {
 export interface AutoCaptureStatus {
   supported: boolean;
   notificationListenerEnabled: boolean;
+  serviceConnected: boolean;
   smsPermissionGranted: boolean;
   queuedCount: number;
+  seenCount: number;
+  lastCapturedLabel: string;
+  lastCapturedTime: number;
 }
 
 export interface AutoCapturePrefs {
@@ -31,13 +36,19 @@ const PREFS_KEY = 'jialiushui_autocapture_prefs_v1';
 interface AutoCapturePluginInterface {
   getStatus(): Promise<{
     notificationListenerEnabled: boolean;
+    serviceConnected: boolean;
     smsPermissionGranted: boolean;
     queuedCount: number;
+    seenCount: number;
+    lastCapturedLabel: string;
+    lastCapturedTime: number;
   }>;
   openNotificationSettings(): Promise<void>;
+  openAppDetailsSettings(): Promise<void>;
   requestSmsPermission(): Promise<{ granted: boolean }>;
   syncCapturedEvents(): Promise<{ events: CapturedRawEvent[] }>;
   clearQueue(): Promise<void>;
+  recognizeTextFromImage(options: { base64: string }): Promise<{ text: string; lines: string[] }>;
 }
 
 const NativeAutoCapture = registerPlugin<AutoCapturePluginInterface>('AutoCapture');
@@ -97,8 +108,12 @@ export async function getAutoCaptureStatus(): Promise<AutoCaptureStatus> {
     return {
       supported: false,
       notificationListenerEnabled: false,
+      serviceConnected: false,
       smsPermissionGranted: false,
       queuedCount: 0,
+      seenCount: 0,
+      lastCapturedLabel: '',
+      lastCapturedTime: 0,
     };
   }
   try {
@@ -106,15 +121,23 @@ export async function getAutoCaptureStatus(): Promise<AutoCaptureStatus> {
     return {
       supported: true,
       notificationListenerEnabled: Boolean(status.notificationListenerEnabled),
+      serviceConnected: Boolean(status.serviceConnected),
       smsPermissionGranted: Boolean(status.smsPermissionGranted),
       queuedCount: Number(status.queuedCount || 0),
+      seenCount: Number(status.seenCount || 0),
+      lastCapturedLabel: String(status.lastCapturedLabel || ''),
+      lastCapturedTime: Number(status.lastCapturedTime || 0),
     };
   } catch {
     return {
       supported: false,
       notificationListenerEnabled: false,
+      serviceConnected: false,
       smsPermissionGranted: false,
       queuedCount: 0,
+      seenCount: 0,
+      lastCapturedLabel: '',
+      lastCapturedTime: 0,
     };
   }
 }
@@ -123,6 +146,16 @@ export async function openAndroidNotificationSettings(): Promise<boolean> {
   if (!isNativeAndroid()) return false;
   try {
     await NativeAutoCapture.openNotificationSettings();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function openAndroidAppDetailsSettings(): Promise<boolean> {
+  if (!isNativeAndroid()) return false;
+  try {
+    await NativeAutoCapture.openAppDetailsSettings();
     return true;
   } catch {
     return false;
@@ -151,4 +184,39 @@ export async function pullNativeCapturedEvents(): Promise<CapturedRawEvent[]> {
   } catch {
     return [];
   }
+}
+
+export async function captureNativeImageBase64(
+  mode: 'camera' | 'photos'
+): Promise<{ base64: string; mimeType: string } | null> {
+  if (!isNativeAndroid()) return null;
+  const photo = await Camera.getPhoto({
+    quality: 88,
+    allowEditing: false,
+    resultType: CameraResultType.Base64,
+    source: mode === 'camera' ? CameraSource.Camera : CameraSource.Photos,
+    correctOrientation: true,
+    width: 1800,
+    promptLabelHeader: '选择账单来源',
+    promptLabelPhoto: '从相册选择截图',
+    promptLabelPicture: '立即拍照',
+    promptLabelCancel: '取消',
+  });
+  if (!photo?.base64String) return null;
+  const fmt = (photo.format || 'jpeg').toLowerCase();
+  const mimeType = fmt === 'png' ? 'image/png' : fmt === 'webp' ? 'image/webp' : 'image/jpeg';
+  return { base64: photo.base64String, mimeType };
+}
+
+export async function recognizeTextLocallyFromBase64(
+  base64: string
+): Promise<{ text: string; lines: string[] }> {
+  if (!isNativeAndroid()) {
+    throw new Error('离线中文识图仅在安卓安装包内可用。');
+  }
+  const res = await NativeAutoCapture.recognizeTextFromImage({ base64 });
+  return {
+    text: String(res?.text || ''),
+    lines: Array.isArray(res?.lines) ? res.lines.map(String) : [],
+  };
 }

@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   BellRing,
   Building2,
   Camera,
@@ -7,9 +8,11 @@ import {
   CheckCheck,
   ClipboardPaste,
   FileSpreadsheet,
+  Image as ImageIcon,
   Mail,
   MessageCircle,
   RefreshCw,
+  Settings,
   ShieldCheck,
   Smartphone,
   Wallet,
@@ -28,14 +31,18 @@ import {
   SOURCE_LABELS,
 } from '../constants';
 import { formatMoney, parseCsvBills, todayIso } from '../lib/format';
-import { parseNotificationsLocally } from '../lib/localParser';
+import { parseNotificationsLocally, parseReceiptOrScreenshotText } from '../lib/localParser';
 import {
   AutoCapturePrefs,
   AutoCaptureStatus,
+  captureNativeImageBase64,
   getAutoCaptureStatus,
+  isNativeAndroid,
   loadAutoCapturePrefs,
+  openAndroidAppDetailsSettings,
   openAndroidNotificationSettings,
   pullNativeCapturedEvents,
+  recognizeTextLocallyFromBase64,
   requestAndroidSmsPermission,
   saveAutoCapturePrefs,
 } from '../lib/autoCaptureBridge';
@@ -89,21 +96,24 @@ export function PendingInboxView({
   const [nativeStatus, setNativeStatus] = useState<AutoCaptureStatus>({
     supported: false,
     notificationListenerEnabled: false,
+    serviceConnected: false,
     smsPermissionGranted: false,
     queuedCount: 0,
+    seenCount: 0,
+    lastCapturedLabel: '',
+    lastCapturedTime: 0,
   });
   const [prefs, setPrefs] = useState<AutoCapturePrefs>(() => loadAutoCapturePrefs());
 
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const csvInputRef = useRef<HTMLInputElement | null>(null);
+  const syncingRef = useRef(false);
 
-  const refreshNativeStatus = async () => {
+  const refreshNativeStatus = useCallback(async (): Promise<AutoCaptureStatus> => {
     const s = await getAutoCaptureStatus();
     setNativeStatus(s);
-  };
-
-  useEffect(() => {
-    refreshNativeStatus();
+    return s;
   }, []);
 
   const updatePrefs = (patch: Partial<AutoCapturePrefs>) => {
@@ -131,15 +141,29 @@ export function PendingInboxView({
     }
   };
 
-  const handleSyncNative = async () => {
-    setSyncingNative(true);
-    setParseError('');
-    setParseHint('');
+  const handleSyncNative = async (silentWhenEmpty = false) => {
+    if (syncingRef.current) return;
+    syncingRef.current = true;
+    if (!silentWhenEmpty) {
+      setSyncingNative(true);
+      setParseError('');
+      setParseHint('');
+    }
     try {
       const events = await pullNativeCapturedEvents();
       if (events.length === 0) {
-        setParseHint('后台暂未捕获到新的支付或银行动账通知。');
-        await refreshNativeStatus();
+        if (!silentWhenEmpty) {
+          const st = await refreshNativeStatus();
+          if (st.supported && !st.notificationListenerEnabled) {
+            setParseError('系统“通知使用权”尚未开启，后台无法自动抓账。请按下方两步完成授权。');
+          } else if (st.supported && !st.serviceConnected && st.seenCount === 0) {
+            setParseHint('监听权限已开，但系统尚未连接后台服务。建议重启一次通知权限开关，或在手机里放开「家流水」后台耗电限制。');
+          } else {
+            setParseHint('后台暂未捕获到新的支付或银行动账通知。');
+          }
+        } else {
+          await refreshNativeStatus();
+        }
         return;
       }
       const allowed = events.filter((e) => {
@@ -162,21 +186,69 @@ export function PendingInboxView({
       updatePrefs({ lastSyncedAt: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) });
       await refreshNativeStatus();
       if (collected.length === 0) {
-        setParseHint(`已读取 ${events.length} 条系统通知，但未提取到明确金额。`);
+        if (!silentWhenEmpty) {
+          setParseHint(`已读取 ${events.length} 条系统通知，但未提取到明确金额。`);
+        }
         return;
       }
       await routeDrafts(collected, '自动监听同步');
     } catch (err) {
-      setParseError(err instanceof Error ? err.message : '同步后台通知失败。');
+      if (!silentWhenEmpty) {
+        setParseError(err instanceof Error ? err.message : '同步后台通知失败。');
+      }
     } finally {
-      setSyncingNative(false);
+      syncingRef.current = false;
+      if (!silentWhenEmpty) setSyncingNative(false);
     }
   };
+
+  // Initial check & auto-sync whenever user returns from Settings / WeChat / Alipay / Bank app
+  useEffect(() => {
+    refreshNativeStatus().then((st) => {
+      if (st.supported && st.queuedCount > 0) {
+        handleSyncNative(true);
+      }
+    });
+
+    const onResume = () => {
+      if (document.visibilityState === 'visible') {
+        refreshNativeStatus().then((st) => {
+          if (st.supported && st.queuedCount > 0) {
+            handleSyncNative(true);
+          }
+        });
+      }
+    };
+
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('focus', onResume);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && isNativeAndroid()) {
+        refreshNativeStatus().then((st) => {
+          if (st.queuedCount > 0) handleSyncNative(true);
+        });
+      }
+    }, 6000);
+
+    return () => {
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('focus', onResume);
+      window.clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshNativeStatus]);
 
   const handleOpenNotifSettings = async () => {
     const ok = await openAndroidNotificationSettings();
     if (!ok) {
       setParseHint('请在已安装的安卓版「家流水」APK 中点击此按钮，即可一键跳转系统“通知使用权”设置。');
+    }
+  };
+
+  const handleOpenAppDetails = async () => {
+    const ok = await openAndroidAppDetailsSettings();
+    if (!ok) {
+      setParseHint('请在手机“设置 → 应用 → 家流水 → 右上角⋮”中打开“允许受限制的设置”。');
     }
   };
 
@@ -240,7 +312,27 @@ export function PendingInboxView({
     try {
       if (localMode) {
         if (payload.imageBase64 && !payload.text) {
-          setParseError('本机离线版暂不支持拍照识图，请复制动账文字粘贴或使用“导入账单 CSV”。');
+          if (isNativeAndroid()) {
+            const ocr = await recognizeTextLocallyFromBase64(payload.imageBase64);
+            const ocrText = (ocr.lines.length > 0 ? ocr.lines.join('\n') : ocr.text).trim();
+            if (!ocrText) {
+              setParseError('未能从图片中读出文字，请确保小票或截图文字清晰、光线充足。');
+              return;
+            }
+            const drafts = parseReceiptOrScreenshotText(
+              ocrText,
+              settings.members,
+              settings.ledgers[0] || '日常家庭账'
+            );
+            if (drafts.length === 0) {
+              setText(ocrText.slice(0, 1200));
+              setParseHint('已识出图片文字并填入输入框，但未自动定位到金额，请检查或手动调整后点“自动提取账单”。');
+              return;
+            }
+            await routeDrafts(drafts, '离线识图');
+            return;
+          }
+          setParseError('当前为网页离线预览，拍照/截图离线识别仅在安卓 APK 安装包内内置；你也可登录云端版使用在线识图。');
           return;
         }
         const drafts = parseNotificationsLocally(
@@ -305,12 +397,35 @@ export function PendingInboxView({
     await runParse({ text: text.trim() });
   };
 
+  const handleCameraOrGallery = async (mode: 'camera' | 'photos') => {
+    setParseError('');
+    setParseHint('');
+    if (isNativeAndroid()) {
+      try {
+        const picked = await captureNativeImageBase64(mode);
+        if (!picked) return;
+        await runParse({ imageBase64: picked.base64, imageMimeType: picked.mimeType });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (/cancel/i.test(msg)) return;
+        setParseError(
+          mode === 'camera'
+            ? '无法打开相机，请确认已允许「家流水」使用相机权限。'
+            : '读取相册图片失败，请重试。'
+        );
+      }
+      return;
+    }
+    if (mode === 'camera') cameraInputRef.current?.click();
+    else imageInputRef.current?.click();
+  };
+
   const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (file.size > 6 * 1024 * 1024) {
-      setParseError('图片大小请控制在 6MB 以内。');
+    if (file.size > 10 * 1024 * 1024) {
+      setParseError('图片大小请控制在 10MB 以内。');
       return;
     }
     const reader = new FileReader();
@@ -460,7 +575,7 @@ export function PendingInboxView({
           <button
             type="button"
             disabled={syncingNative}
-            onClick={handleSyncNative}
+            onClick={() => handleSyncNative(false)}
             className="min-h-[42px] px-4 rounded-xl bg-white text-[#1B6B50] text-xs sm:text-sm font-semibold hover:bg-white/95 flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-70"
           >
             <RefreshCw className={`w-4 h-4 ${syncingNative ? 'animate-spin' : ''}`} />
@@ -470,10 +585,39 @@ export function PendingInboxView({
           </button>
         </div>
 
+        {nativeStatus.supported && (
+          <div className="mt-3.5 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+            <div className="rounded-xl bg-white/12 px-3 py-2">
+              <p className="text-white/70">系统通知使用权</p>
+              <p className="font-semibold text-white mt-0.5 tabular-nums">
+                {nativeStatus.notificationListenerEnabled ? '已授权' : '未开启'}
+              </p>
+            </div>
+            <div className="rounded-xl bg-white/12 px-3 py-2">
+              <p className="text-white/70">后台监听连接</p>
+              <p className="font-semibold text-white mt-0.5 tabular-nums">
+                {nativeStatus.serviceConnected ? '已连接' : '未连接'}
+              </p>
+            </div>
+            <div className="rounded-xl bg-white/12 px-3 py-2">
+              <p className="text-white/70">短信直读权限</p>
+              <p className="font-semibold text-white mt-0.5 tabular-nums">
+                {nativeStatus.smsPermissionGranted ? '已授权' : '未授权'}
+              </p>
+            </div>
+            <div className="rounded-xl bg-white/12 px-3 py-2">
+              <p className="text-white/70">累计收到通知</p>
+              <p className="font-semibold text-white mt-0.5 tabular-nums">
+                {nativeStatus.seenCount} 条
+              </p>
+            </div>
+          </div>
+        )}
+
         <div className="mt-4 pt-3.5 border-t border-white/15 flex flex-wrap items-center justify-between gap-3 text-xs text-white/85">
           <span className="inline-flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4 shrink-0" />
-            自动过滤验证码与广告 · 原始记录仅存本机，不上传第三方
+            自动过滤验证码与广告 · 识图与监听均在本机完成
           </span>
           <button
             type="button"
@@ -485,11 +629,64 @@ export function PendingInboxView({
         </div>
       </section>
 
+      {/* Samsung / Android 13+ Restricted Settings Guide */}
+      {nativeStatus.supported && (!nativeStatus.notificationListenerEnabled || !nativeStatus.serviceConnected) && (
+        <section className="rounded-2xl bg-[#FFF8EB] border border-[#F5D9A6] p-4 space-y-3">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-5 h-5 text-[#B45309] shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-[#7C3A05]">
+                {!nativeStatus.notificationListenerEnabled
+                  ? '还差一步：需在手机系统里授权后才能自动抓账'
+                  : '权限已开但后台服务未连接'}
+              </h3>
+              <p className="text-xs text-[#8A4D16] leading-relaxed">
+                安卓 13 以上（尤其是三星、小米、OPPO）对自行安装的 APK 默认会灰显“通知使用权”。请先点“第一步”进入应用信息 → 右上角⋮ → 点“允许受限制的设置”；再点“第二步”开启「家流水自动记账监听」。完成后切回本页会自动刷新。
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={handleOpenAppDetails}
+              className="min-h-[40px] px-3.5 rounded-xl bg-white border border-[#EBC585] text-xs font-semibold text-[#8A4D16] flex items-center gap-1.5 cursor-pointer"
+            >
+              <Settings className="w-3.5 h-3.5" />
+              第一步：允许受限制的设置
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenNotifSettings}
+              className="min-h-[40px] px-3.5 rounded-xl bg-[#B45309] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            >
+              <BellRing className="w-3.5 h-3.5" />
+              第二步：开启通知使用权
+            </button>
+          </div>
+        </section>
+      )}
+
       {/* 4 Channel Cards */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         {channels.map((ch) => {
           const Icon = ch.icon;
           const enabled = prefs[ch.key];
+          const actuallyListening = ch.ready && enabled;
+          const badgeLabel = !nativeStatus.supported
+            ? enabled ? '已勾选' : '已暂停'
+            : !ch.ready
+              ? '待授权'
+              : enabled
+                ? '监听中'
+                : '已暂停';
+          const badgeClass = !nativeStatus.supported
+            ? enabled ? 'bg-[#E9F4EE] text-[#1B6B50]' : 'bg-[#F1F3EF] text-[#5F6C66]'
+            : !ch.ready
+              ? 'bg-[#FFF3DC] text-[#B45309]'
+              : actuallyListening
+                ? 'bg-[#E9F4EE] text-[#1B6B50]'
+                : 'bg-[#F1F3EF] text-[#5F6C66]';
+
           return (
             <div key={ch.key} className="card-elevated rounded-2xl p-4 flex flex-col justify-between gap-3">
               <div className="flex items-start justify-between gap-2">
@@ -498,12 +695,16 @@ export function PendingInboxView({
                 </span>
                 <button
                   type="button"
-                  onClick={() => updatePrefs({ [ch.key]: !enabled })}
-                  className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
-                    enabled ? 'bg-[#E9F4EE] text-[#1B6B50]' : 'bg-[#F1F3EF] text-[#5F6C66]'
-                  }`}
+                  onClick={() => {
+                    if (nativeStatus.supported && !ch.ready) {
+                      ch.onAction();
+                    } else {
+                      updatePrefs({ [ch.key]: !enabled });
+                    }
+                  }}
+                  className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${badgeClass}`}
                 >
-                  {enabled ? '监听开' : '已暂停'}
+                  {badgeLabel}
                 </button>
               </div>
               <div>
@@ -513,7 +714,7 @@ export function PendingInboxView({
               <button
                 type="button"
                 onClick={ch.onAction}
-                className={`w-full min-h-[36px] rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                className={`w-full min-h-[38px] rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
                   ch.ready
                     ? 'bg-[#E9F4EE] border-[#CBE5D8] text-[#1B6B50]'
                     : 'bg-[#FAFBF9] border-[#E6EAE4] text-[#33403A] hover:bg-[#F1F4F0]'
@@ -575,14 +776,32 @@ export function PendingInboxView({
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-center gap-2.5 pt-1">
             <button
               type="submit"
               disabled={parsing}
-              className="min-h-[44px] px-5 rounded-xl bg-[#1B6B50] text-white text-sm font-semibold hover:bg-[#14533E] shadow-[0_8px_18px_-10px_rgba(27,107,80,0.6)] transition-all flex items-center gap-2 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] px-5 rounded-xl bg-[#1B6B50] text-white text-sm font-semibold hover:bg-[#14533E] shadow-[0_8px_18px_-10px_rgba(27,107,80,0.6)] transition-all flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer whitespace-nowrap"
             >
-              <Smartphone className="w-4 h-4" />
+              <Smartphone className="w-4 h-4 shrink-0" />
               {parsing ? '正在提取…' : '自动提取账单'}
+            </button>
+
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handleImagePick}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={parsing}
+              onClick={() => handleCameraOrGallery('camera')}
+              className="min-h-[44px] px-4 rounded-xl bg-[#E9F4EE] border border-[#CBE5D8] text-[#1B6B50] text-sm font-semibold hover:bg-[#D8EDE1] transition-colors flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+            >
+              <Camera className="w-4 h-4 shrink-0" />
+              {parsing ? '识别中…' : '拍照识小票'}
             </button>
 
             <input
@@ -595,11 +814,11 @@ export function PendingInboxView({
             <button
               type="button"
               disabled={parsing}
-              onClick={() => imageInputRef.current?.click()}
-              className="min-h-[44px] px-4 rounded-xl bg-white border border-[#DCE2DA] text-[#16211C] text-sm font-medium hover:bg-[#F7F8F6] transition-colors flex items-center gap-2 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              onClick={() => handleCameraOrGallery('photos')}
+              className="min-h-[44px] px-4 rounded-xl bg-white border border-[#DCE2DA] text-[#16211C] text-sm font-medium hover:bg-[#F7F8F6] transition-colors flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer whitespace-nowrap"
             >
-              <Camera className="w-4 h-4 text-[#1B6B50]" />
-              识别小票/截图
+              <ImageIcon className="w-4 h-4 text-[#1B6B50] shrink-0" />
+              选截图/相册识账单
             </button>
 
             <input
@@ -613,12 +832,17 @@ export function PendingInboxView({
               type="button"
               disabled={parsing}
               onClick={() => csvInputRef.current?.click()}
-              className="min-h-[44px] px-4 rounded-xl bg-white border border-[#DCE2DA] text-[#16211C] text-sm font-medium hover:bg-[#F7F8F6] transition-colors flex items-center gap-2 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] px-4 rounded-xl bg-white border border-[#DCE2DA] text-[#16211C] text-sm font-medium hover:bg-[#F7F8F6] transition-colors flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer whitespace-nowrap"
             >
-              <FileSpreadsheet className="w-4 h-4 text-[#1B6B50]" />
+              <FileSpreadsheet className="w-4 h-4 text-[#1B6B50] shrink-0" />
               导入微信/支付宝 CSV
             </button>
           </div>
+          <p className="text-[11px] text-[#6B7872] leading-relaxed">
+            {nativeStatus.supported
+              ? '已内置离线中文识别模型：拍照或选支付截图均在手机本地完成，免联网、免付费、不上传原图。'
+              : '安卓 APK 安装包已内置免费离线中文识图模型，支持直接拍照识小票和读取微信/支付宝/银行截图。'}
+          </p>
         </form>
 
         {parseError && (

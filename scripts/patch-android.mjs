@@ -60,6 +60,13 @@ if (fs.existsSync(manifestPath)) {
     );
   }
 
+  if (!manifest.includes('android.permission.CAMERA')) {
+    manifest = manifest.replace(
+      '</manifest>',
+      `    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n</manifest>`
+    );
+  }
+
   if (!manifest.includes('LedgerNotificationListenerService')) {
     const components = `
         <service
@@ -88,12 +95,21 @@ if (fs.existsSync(manifestPath)) {
   console.log('Patched AndroidManifest.xml');
 }
 
-// 4. Sync Android versionName & versionCode from package.json
+// 4. Sync Android versionName & versionCode from package.json and add offline Chinese ML Kit OCR
 const gradlePath = path.join(root, 'android/app/build.gradle');
 if (fs.existsSync(gradlePath)) {
   let gradle = fs.readFileSync(gradlePath, 'utf-8');
   gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);
   gradle = gradle.replace(/versionName\s+"[^"]*"/, `versionName "${version}"`);
+
+  if (!gradle.includes('com.google.mlkit:text-recognition-chinese')) {
+    gradle = gradle.replace(
+      /dependencies\s*\{/,
+      `dependencies {\n    implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'`
+    );
+    console.log('Added bundled ML Kit Chinese OCR dependency');
+  }
+
   fs.writeFileSync(gradlePath, gradle, 'utf-8');
   console.log(`Synced Android version: v${version} (code ${versionCode})`);
 }

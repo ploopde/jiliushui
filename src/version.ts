@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.2.0';
-export const APP_VERSION_CODE = 10200;
-export const APP_SEMVER = '1.2.0';
+export const APP_VERSION = 'v1.3.0';
+export const APP_VERSION_CODE = 10300;
+export const APP_SEMVER = '1.3.0';
 export const APP_BUILD_DATE = '2026-12-31';
 
 export interface VersionEntry {
@@ -11,6 +11,17 @@ export interface VersionEntry {
 }
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.3.0',
+    date: '2026-12-31',
+    title: '离线拍照识小票/截图与后台监听自检修复',
+    notes: [
+      '新增安卓本机离线中文 OCR（内置模型，免付费、免联网、免翻墙），支持“拍照识小票”与“选截图/相册识账单”',
+      '新增专门针对纸质小票、微信/支付宝付款详情截图的金额（实付/合计/总计）与商户智能提取算法',
+      '修复“监听开”状态误导，区分“待授权”与“监听中”；切回应用时自动刷新权限并同步后台抓到的通知',
+      '新增监听实时自检面板与“允许受限制的设置”快捷入口，解决三星/安卓13+无法自动抓账的问题',
+    ],
+  },
   {
     version: 'v1.2.0',
     date: '2026-12-31',

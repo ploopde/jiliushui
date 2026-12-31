@@ -205,6 +205,199 @@ export function parseNotificationsLocally(
   return drafts;
 }
 
+const RECEIPT_BOILERPLATE_RE =
+  /(欢迎光临|谢谢惠顾|小票|消费明细|收银|机号|款台|流水号|交易单号|商户单号|当前状态|支付时间|交易时间|付款方式|支付方式|收单机构|由.{1,10}提供服务|扫码|开票|发票|联系客服|投诉|售后|电话|地址|Tel|No\.|日期|时间|单价|数量|小计|找零|优惠|折扣|积分|会员|打印)/i;
+
+function looksLikeSingleReceipt(lines: string[], fullText: string): boolean {
+  const receiptSignals =
+    /(实付|实收|合计|应付|总计|支付成功|付款成功|收款成功|收款金额|交易金额|商户全称|交易单号|商户单号|支付方式|当前状态|收银员|欢迎光临|谢谢惠顾|找零|小票|订单金额|商品详情)/;
+  if (receiptSignals.test(fullText)) return true;
+  // Few lines with one prominent amount
+  const moneyMatches = fullText.match(/[¥￥]\s*\d+(?:\.\d{1,2})?/g) || [];
+  if (lines.length <= 22 && moneyMatches.length >= 1 && moneyMatches.length <= 4) {
+    return true;
+  }
+  return false;
+}
+
+function extractReceiptTotalAmount(lines: string[], fullText: string): number {
+  const numFrom = (s: string): number => {
+    const m = s.match(/(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})|\d+\.\d{1,2}|\d{1,6})/);
+    if (!m?.[1]) return 0;
+    const n = Number(m[1].replace(/,/g, ''));
+    return Number.isFinite(n) && n > 0 && n <= 1000000 ? Math.round(n * 100) / 100 : 0;
+  };
+
+  // Priority 1: explicit total / actual-paid line (e.g. 实付: ¥136.80, 合计 68.50)
+  const strongTotalRe =
+    /(?:实付金额|实付|实际付款|实收金额|实收|应付金额|应付|合计金额|合计|总计|总额|支付金额|付款金额|收款金额|交易金额|账单金额|总价|应收)\s*[:：]?\s*[¥￥RMB元+-]*\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/i;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (/找零|原价|优惠|折扣|积分|卡号|余额|单号|电话/.test(line)) continue;
+    const m = line.match(strongTotalRe);
+    if (m?.[1]) {
+      const n = Number(m[1].replace(/,/g, ''));
+      if (Number.isFinite(n) && n > 0 && n <= 1000000) {
+        return Math.round(n * 100) / 100;
+      }
+    }
+    // Label on one line, number on next line (common on WeChat/Alipay detail screens)
+    if (/(?:实付|合计|总计|实收|应付|交易金额|支付金额)$/.test(line.trim()) && lines[i + 1]) {
+      const nextNum = numFrom(lines[i + 1]);
+      if (nextNum > 0) return nextNum;
+    }
+  }
+
+  // Priority 2: WeChat/Alipay big centered amount like "-136.80" or "¥136.80" or "+200.00"
+  for (const line of lines) {
+    if (/找零|原价|优惠|折扣|积分|单价|余额|单号|尾号/.test(line)) continue;
+    const bigMatch = line.trim().match(/^[+-]?\s*[¥￥]\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)$/);
+    if (bigMatch?.[1]) {
+      const n = Number(bigMatch[1].replace(/,/g, ''));
+      if (Number.isFinite(n) && n > 0 && n <= 1000000) return Math.round(n * 100) / 100;
+    }
+    const signedMatch = line.trim().match(/^[+-]\s*(\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2})$/);
+    if (signedMatch?.[1]) {
+      const n = Number(signedMatch[1].replace(/,/g, ''));
+      if (Number.isFinite(n) && n > 0 && n <= 1000000) return Math.round(n * 100) / 100;
+    }
+  }
+
+  // Priority 3: largest reasonable currency amount with decimals across receipt
+  const candidates: number[] = [];
+  const allMatches = fullText.matchAll(/[¥￥]\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)|(\d{1,5}\.\d{2})\s*元/g);
+  for (const m of allMatches) {
+    const raw = (m[1] || m[2] || '').replace(/,/g, '');
+    const n = Number(raw);
+    if (Number.isFinite(n) && n > 0 && n <= 1000000) {
+      candidates.push(Math.round(n * 100) / 100);
+    }
+  }
+  if (candidates.length > 0) {
+    return Math.max(...candidates);
+  }
+  return extractAmount(fullText);
+}
+
+function extractReceiptMerchant(lines: string[], category: string, bankTag: string): string {
+  // Explicit labels common on WeChat Pay / Alipay / Bank receipt screenshots
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    const labelMatch = line.match(
+      /^(?:商户全称|收款方|交易对方|商户名称|商品|门店|商家)\s*[:：]?\s*(.*)$/
+    );
+    if (labelMatch) {
+      const inline = (labelMatch[1] || '').trim();
+      if (inline.length >= 2 && inline.length <= 28 && !RECEIPT_BOILERPLATE_RE.test(inline)) {
+        return inline;
+      }
+      const next = (lines[i + 1] || '').trim();
+      if (next.length >= 2 && next.length <= 28 && !RECEIPT_BOILERPLATE_RE.test(next)) {
+        return next;
+      }
+    }
+  }
+
+  // Top 1..4 lines on a paper receipt usually contain the store name
+  for (const line of lines.slice(0, 5)) {
+    const clean = line.trim().replace(/[•·]+/g, ' ').trim();
+    if (
+      clean.length >= 2 &&
+      clean.length <= 22 &&
+      !RECEIPT_BOILERPLATE_RE.test(clean) &&
+      !/^[+-]?[¥￥\d.,:\s/-]+$/.test(clean) &&
+      !/支付成功|付款成功|全部账单|账单详情|交易详情|已完成/.test(clean)
+    ) {
+      return clean;
+    }
+  }
+
+  return bankTag ? `${bankTag}${category}` : category;
+}
+
+export function parseReceiptOrScreenshotText(
+  rawOcrText: string,
+  members: string[],
+  defaultLedger: string
+): LocalParsedDraft[] {
+  const lines = rawOcrText
+    .split(/\r?\n+/)
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter((l) => l.length > 0);
+  if (lines.length === 0) return [];
+
+  const fullText = lines.join('\n');
+
+  // If it does NOT look like a single receipt/payment detail screenshot, try multi-line statement parsing first
+  if (!looksLikeSingleReceipt(lines, fullText)) {
+    const multi = parseNotificationsLocally(fullText, members, defaultLedger);
+    if (multi.length > 0) {
+      return multi.map((d) => ({
+        ...d,
+        source: d.source === 'sms' ? 'receipt' : d.source,
+        note: `${d.note.replace(' · 自动识别，请核实', '')} · 截图离线识别`,
+      }));
+    }
+  }
+
+  // Single paper receipt or WeChat/Alipay payment detail screenshot
+  const amount = extractReceiptTotalAmount(lines, fullText);
+  if (amount <= 0) {
+    // Final fallback to line-by-line parser
+    return parseNotificationsLocally(fullText, members, defaultLedger);
+  }
+
+  const fallbackDate = todayIso();
+  const date = extractDate(fullText, fallbackDate);
+
+  const isIncome =
+    /(?:收款成功|已收款|收到转账|已入账|工资条|实发工资|入账金额|\+\s*\d+\.\d{2})/.test(fullText) &&
+    !/(?:支付成功|付款成功|实付|应付|消费|扣款|找零)/.test(fullText);
+  const type: 'income' | 'expense' = isIncome ? 'income' : 'expense';
+
+  const bankTag = detectBankTag(fullText);
+  const source: Exclude<EntrySource, 'recurring'> = /微信支付|零钱通|零钱|财付通|微信转账/.test(fullText)
+    ? 'wechat'
+    : /支付宝|花呗|余额宝|蚂蚁/.test(fullText)
+      ? 'alipay'
+      : bankTag && /交易明细|动账|电子回单/.test(fullText)
+        ? 'bank'
+        : 'receipt';
+
+  const category = detectCategory(type, fullText);
+  const title = extractReceiptMerchant(lines, category, bankTag);
+
+  const member = members[0] || '公账';
+  const noteParts: string[] = [];
+  if (source === 'wechat') noteParts.push('微信截图识别');
+  else if (source === 'alipay') noteParts.push('支付宝截图识别');
+  else if (source === 'bank') noteParts.push(`${bankTag || '银行'}截图识别`);
+  else noteParts.push('小票拍照/截图识别');
+  noteParts.push('请核实金额与分类');
+
+  let confidence = 0.76;
+  if (/(实付|实收|合计|总计|支付成功|付款成功)/.test(fullText)) confidence += 0.12;
+  if (category !== '其他支出' && category !== '其他收入') confidence += 0.06;
+  confidence = Math.min(0.95, Math.round(confidence * 100) / 100);
+
+  return [
+    {
+      type,
+      amount,
+      category,
+      title: title.slice(0, 80),
+      date,
+      source,
+      note: noteParts.join(' · ').slice(0, 300),
+      rawText: lines.slice(0, 12).join(' / ').slice(0, 600),
+      confidence,
+      member,
+      scope: 'public',
+      ledger: defaultLedger || '日常家庭账',
+    },
+  ];
+}
+
 export function buildLocalPeriodSummary(params: {
   periodLabel: string;
   periodType: SummaryPeriodType;

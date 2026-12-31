@@ -11,13 +11,13 @@ public class LedgerNotificationListenerService extends NotificationListenerServi
     private String classifySource(String pkg) {
         if (pkg == null) return null;
         String lower = pkg.toLowerCase(Locale.ROOT);
-        if (lower.equals("com.tencent.mm")) {
+        if (lower.equals("com.tencent.mm") || lower.contains("tenpay")) {
             return "wechat";
         }
-        if (lower.equals("com.eg.android.alipaygphone")) {
+        if (lower.equals("com.eg.android.alipaygphone") || lower.contains("alipay")) {
             return "alipay";
         }
-        if (lower.contains("mms") || lower.contains("messaging") || lower.contains("message")) {
+        if (lower.contains("mms") || lower.contains("messaging") || lower.contains("message") || lower.contains("sms")) {
             return "sms";
         }
         if (lower.contains("bank")
@@ -46,8 +46,23 @@ public class LedgerNotificationListenerService extends NotificationListenerServi
     }
 
     @Override
+    public void onListenerConnected() {
+        super.onListenerConnected();
+        CaptureStore.setServiceConnected(getApplicationContext(), true);
+    }
+
+    @Override
+    public void onListenerDisconnected() {
+        super.onListenerDisconnected();
+        CaptureStore.setServiceConnected(getApplicationContext(), false);
+    }
+
+    @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (sbn == null || sbn.getNotification() == null) return;
+        CaptureStore.recordSeen(getApplicationContext());
+        CaptureStore.setServiceConnected(getApplicationContext(), true);
+
         String pkg = sbn.getPackageName();
         String source = classifySource(pkg);
         if (source == null) return;
@@ -58,26 +73,29 @@ public class LedgerNotificationListenerService extends NotificationListenerServi
         CharSequence titleCs = extras.getCharSequence(Notification.EXTRA_TITLE);
         CharSequence textCs = extras.getCharSequence(Notification.EXTRA_TEXT);
         CharSequence bigTextCs = extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
+        CharSequence subTextCs = extras.getCharSequence(Notification.EXTRA_SUB_TEXT);
         CharSequence[] textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
 
         String title = titleCs == null ? "" : titleCs.toString();
-        String body = "";
+        StringBuilder bodyBuilder = new StringBuilder();
         if (bigTextCs != null && bigTextCs.length() > 0) {
-            body = bigTextCs.toString();
+            bodyBuilder.append(bigTextCs);
         } else if (textCs != null && textCs.length() > 0) {
-            body = textCs.toString();
-        } else if (textLines != null && textLines.length > 0) {
-            StringBuilder sb = new StringBuilder();
+            bodyBuilder.append(textCs);
+        }
+        if (textLines != null && textLines.length > 0) {
             for (CharSequence line : textLines) {
                 if (line != null && line.length() > 0) {
-                    if (sb.length() > 0) sb.append(" ");
-                    sb.append(line);
+                    if (bodyBuilder.length() > 0) bodyBuilder.append(" ");
+                    bodyBuilder.append(line);
                 }
             }
-            body = sb.toString();
+        }
+        if (bodyBuilder.length() == 0 && subTextCs != null && subTextCs.length() > 0) {
+            bodyBuilder.append(subTextCs);
         }
 
-        String combined = (title + " " + body).trim();
+        String combined = (title + " " + bodyBuilder.toString()).trim();
         if (!CaptureStore.looksFinancial(combined)) return;
 
         String label = "通知";
