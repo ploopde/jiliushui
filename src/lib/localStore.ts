@@ -6,7 +6,12 @@ import {
   TransactionRecord,
 } from '../types';
 import { FAMILY_TYPE_OPTIONS } from '../constants';
-import { sanitizeEntryTitle, stripBalanceText } from './localParser';
+import {
+  extractUsefulDetailText,
+  isOcrNoiseText,
+  sanitizeEntryTitle,
+  stripBalanceText,
+} from './localParser';
 
 const STORAGE_KEY = 'jialiushui_local_v1';
 const MODE_KEY = 'jialiushui_app_mode';
@@ -49,19 +54,52 @@ export function loadLocalDb(): LocalDatabase {
     const parsed = JSON.parse(raw) as Partial<LocalDatabase>;
     const rawTx = Array.isArray(parsed.transactions) ? parsed.transactions : [];
     const rawPend = Array.isArray(parsed.pendingItems) ? parsed.pendingItems : [];
+    const normalizeRecord = <
+      T extends { title: string; category: string; note?: string; source?: string }
+    >(
+      item: T
+    ): T => {
+      const cleanNote = stripBalanceText(item.note || '');
+      const isScreenshot =
+        item.source === 'receipt' ||
+        /截图识别/.test(cleanNote) ||
+        (item.source === 'bank' && isOcrNoiseText(item.title));
+
+      if (isScreenshot) {
+        const useful =
+          item.title && item.title !== item.category
+            ? extractUsefulDetailText([item.title])
+            : '';
+        const mergedNote =
+          useful && useful !== item.category && !cleanNote.includes(useful)
+            ? [cleanNote, useful].filter(Boolean).join(' · ')
+            : cleanNote;
+        return {
+          ...item,
+          title: item.category || sanitizeEntryTitle(item.title, item.category),
+          note: mergedNote,
+        };
+      }
+
+      return {
+        ...item,
+        title: sanitizeEntryTitle(item.title, item.category),
+        note: cleanNote,
+      };
+    };
+
     return {
-      settings: parsed.settings ? { ...createDefaultLocalSettings(), ...parsed.settings } : createDefaultLocalSettings(),
-      transactions: rawTx.map((t) => ({
-        ...t,
-        title: sanitizeEntryTitle(t.title, t.category),
-        note: stripBalanceText(t.note || ''),
-      })),
-      pendingItems: rawPend.map((p) => ({
-        ...p,
-        title: sanitizeEntryTitle(p.title, p.category),
-        note: stripBalanceText(p.note || ''),
-        rawText: stripBalanceText(p.rawText || ''),
-      })),
+      settings: parsed.settings
+        ? { ...createDefaultLocalSettings(), ...parsed.settings }
+        : createDefaultLocalSettings(),
+      transactions: rawTx.map((t) => normalizeRecord(t)),
+      pendingItems: rawPend.map((p) => {
+        const normalized = normalizeRecord(p);
+        return {
+          ...normalized,
+          rawText: stripBalanceText(p.rawText || ''),
+        };
+      }),
       recurring: Array.isArray(parsed.recurring) ? parsed.recurring : [],
       summaries: Array.isArray(parsed.summaries) ? parsed.summaries : [],
     };

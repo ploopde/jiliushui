@@ -76,7 +76,7 @@ export function FeatureIntroSection({
         </div>
       )}
 
-      <div className="relative h-52 rounded-3xl overflow-hidden bg-[#E5EAE4] shadow-[0_18px_36px_-20px_rgba(22,33,28,0.28)]">
+      <div className="relative h-48 rounded-3xl overflow-hidden bg-[#E5EAE4] shadow-[0_18px_36px_-20px_rgba(22,33,28,0.28)]">
         {!imgFailed ? (
           <img
             src={HERO_IMAGE_URL}
@@ -91,9 +91,9 @@ export function FeatureIntroSection({
             <p className="text-base font-semibold text-[#16211C]">家流水家庭账本</p>
           </div>
         )}
-        <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/70 via-black/25 to-transparent flex items-end p-4">
+        <div className="absolute inset-x-0 bottom-0 h-22 bg-gradient-to-t from-black/70 via-black/25 to-transparent flex items-end p-4">
           <div className="text-white">
-            <p className="text-sm font-semibold">每日自动归集 · 月度预算 · 四季复盘</p>
+            <p className="text-[13px] font-semibold">每日自动归集 · 月度预算 · 四季复盘</p>
             <p className="text-[11px] text-white/85 mt-0.5">
               微信支付 · 支付宝 · 银行短信 · 拍照识小票
             </p>
@@ -101,13 +101,13 @@ export function FeatureIntroSection({
         </div>
       </div>
 
-      <div>
-        <h3 className="text-2xl font-bold tracking-tight leading-snug text-[#16211C]">
+      <div className="px-0.5 pt-0.5">
+        <h3 className="text-[18px] sm:text-[19px] font-semibold tracking-tight leading-relaxed text-[#16211C]">
           把一家人的每笔流水，
           <br />
           自动归集、清晰复盘
         </h3>
-        <p className="mt-2.5 text-sm text-[#5F6C66] leading-relaxed">
+        <p className="mt-2 text-[13px] text-[#5F6C66] leading-relaxed">
           面向有娃家庭、年轻夫妻及各类人群。自动提取微信支付、支付宝、银行短信、银行 App 动账通知与小票截图，核实即入账。
         </p>
       </div>

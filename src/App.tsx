@@ -1153,8 +1153,12 @@ function LedgerApp() {
           {tab === 'aa' && (
             <GroupSplitView
               groups={aaGroups}
+              pendingItems={pendingItems}
+              localMode={localMode}
               hideAmounts={activeSettings.hideAmounts}
               onChangeGroups={setAAGroups}
+              onIgnorePending={handleIgnorePending}
+              onOpenAutoCapturePage={() => setTab('pending')}
               onToast={showToast}
             />
           )}

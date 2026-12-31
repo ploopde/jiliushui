@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.5.3';
-export const APP_VERSION_CODE = 10503;
-export const APP_SEMVER = '1.5.3';
+export const APP_VERSION = 'v1.5.5';
+export const APP_VERSION_CODE = 10505;
+export const APP_SEMVER = '1.5.5';
 export const APP_BUILD_DATE = '2026-12-31';
 
 export interface VersionEntry {
@@ -11,6 +11,26 @@ export interface VersionEntry {
 }
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.5.5',
+    date: '2026-12-31',
+    title: 'AA清账接入全部自动记账能力',
+    notes: [
+      'AA清账活动页新增全套自动记账功能：拍照识小票、选截图识账、读剪贴板、同步后台监听、粘贴动账文字、导入 CSV，以及一键从“待核实”账单转入',
+      '识别出的消费会进入“待加入 AA 核对”列表，支持核对金额、修改垫付人与勾选参与平摊人，单笔或批量一键加入并自动重算清账单',
+      '自动延续 v1.5.4 规则：“事项说明”填写主类别、有用截取文字放入备注、彻底过滤余额与状态栏杂字',
+    ],
+  },
+  {
+    version: 'v1.5.4',
+    date: '2026-12-31',
+    title: '截图识别“事项说明”统一填写类别、有用文字移入备注与欢迎页字号优化',
+    notes: [
+      '选截图/拍小票识别的账单，“事项说明”统一填写主要收支类别（如“旅游出行”、“人情往来”、“其他收入”、“其他支出”）；有用信息（如“财付通-微信红包”、“桂”等）自动放到“备注”里，并过滤状态栏杂字（如“09:44 6E I 邻H”）',
+      '升级打开后自动整理本机已存的旧截图账单，把原先误放在“事项说明”的文字迁移至“备注”并回填正确类别',
+      '调小欢迎页大标题字号并增加留白间距，让整体画面更舒展耐看',
+    ],
+  },
   {
     version: 'v1.5.3',
     date: '2026-12-31',

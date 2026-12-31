@@ -323,33 +323,56 @@ function simplifyUnitTitle(rawTitle: string): string {
   return truncateByVisualChars(t, 10);
 }
 
+const STATUS_BAR_NOISE_RE =
+  /(?:^\d{1,2}:\d{2}\b|\b(?:HD|VoLTE|WiFi|WLAN|[3456]G|6E|LTE)\b|邻H|电量|\d{1,3}%)/i;
+
+export function isOcrNoiseText(raw: string): boolean {
+  const s = stripColorTags(raw || '').trim();
+  if (!s) return true;
+  if (STATUS_BAR_NOISE_RE.test(s) && !/(?:微信|支付宝|银行|红包|付款|超市|酒店|旅游|工资|武警|解放军|转账)/.test(s)) {
+    return true;
+  }
+  if (STATEMENT_NOISE_RE.test(s)) return true;
+  if (isBalanceLikeTitle(s)) return true;
+  if (/^(?:人民币|CNY|RMB)/i.test(s)) return true;
+  if (/^[\d,.\s+\-¥￥:：/]+$/.test(s)) return true;
+  return false;
+}
+
+export function extractUsefulDetailText(rawParts: string[]): string {
+  const useful: string[] = [];
+  for (const part of rawParts) {
+    const cleaned = stripBalanceText(stripColorTags(part || '')).trim();
+    if (!cleaned) continue;
+    if (isOcrNoiseText(cleaned)) continue;
+    if (CHANNEL_PREFIX_RE.test(cleaned)) continue;
+    const simplified = simplifyUnitTitle(cleaned);
+    if (!simplified || isOcrNoiseText(simplified)) continue;
+    if (!useful.includes(simplified)) useful.push(simplified);
+  }
+  return useful.join(' · ');
+}
+
 export function sanitizeEntryTitle(rawTitle: string, category: string): string {
   const fallback = (category || '其他支出').trim();
   const raw = stripColorTags(rawTitle || '').trim();
-  if (!raw || isBalanceLikeTitle(raw)) return fallback;
+  if (!raw || isBalanceLikeTitle(raw) || isOcrNoiseText(raw)) return fallback;
   const cleaned = stripBalanceText(raw);
-  if (!cleaned || isBalanceLikeTitle(cleaned)) return fallback;
+  if (!cleaned || isBalanceLikeTitle(cleaned) || isOcrNoiseText(cleaned)) return fallback;
   const simplified = simplifyUnitTitle(cleaned);
   return simplified || fallback;
 }
 
-function cleanCounterpartyTitle(parts: string[], _bankTag: string, category: string): string {
-  const cleaned = parts
+function cleanCounterpartyNote(parts: string[]): string {
+  const filtered = parts
     .map((p) => stripBalanceText(stripColorTags(p)).trim())
     .filter((p) => p.length > 0)
-    .filter((p) => !STATEMENT_NOISE_RE.test(p))
-    .filter((p) => !isBalanceLikeTitle(p))
-    .filter((p) => !/^(?:人民币|CNY|RMB)/i.test(p))
-    .filter((p) => !/^[\d,.\s+-¥￥]+$/.test(p));
+    .filter((p) => !isOcrNoiseText(p))
+    .filter((p) => !CHANNEL_PREFIX_RE.test(p));
 
-  const specific = cleaned.filter((p) => !CHANNEL_PREFIX_RE.test(p));
-  const picked = specific[specific.length - 1] || specific[0] || '';
-  if (!picked || picked.trim().length < 2) {
-    // Always show the expense/income category (e.g. 旅游出行 / 其他收入) instead of balance or channel noise
-    return category;
-  }
-  const simplified = sanitizeEntryTitle(picked, category);
-  return simplified || category;
+  const picked = filtered[filtered.length - 1] || filtered[0] || '';
+  if (!picked) return '';
+  return simplifyUnitTitle(picked);
 }
 
 function parseBankStatementScreenshot(
@@ -512,7 +535,9 @@ function parseBankStatementScreenshot(
       }
     } else {
       // Header/counterparty line sitting right above the balance+amount row
-      const meaningful = textSegs.filter((s) => !STATEMENT_NOISE_RE.test(s) && s.length >= 2);
+      const meaningful = textSegs.filter(
+        (s) => !isOcrNoiseText(s) && (s.length >= 2 || /^[\u4e00-\u9fff]$/.test(s))
+      );
       if (meaningful.length > 0) {
         for (const m of meaningful) {
           if (CHANNEL_PREFIX_RE.test(m)) pendingChannelParts.push(m);
@@ -626,18 +651,23 @@ function parseBankStatementScreenshot(
         : fallbackDate;
 
     const category = detectCategory(type, joinedHeader);
-    const title = cleanCounterpartyTitle(row.headerParts, bankTag, category);
+    // Title (事项说明) always displays the main income/expense category; useful extracted text goes into note (备注)
+    const title = category;
     const channelLabel = row.headerParts.find((p) => CHANNEL_PREFIX_RE.test(p)) || '';
+    const detailText = cleanCounterpartyNote(row.headerParts);
 
     const noteParts: string[] = [];
     if (bankTag) noteParts.push(cardTail ? `${bankTag}(${cardTail})` : bankTag);
     else noteParts.push('银行截图识别');
     if (channelLabel) noteParts.push(channelLabel);
+    if (detailText && detailText !== category && !noteParts.includes(detailText)) {
+      noteParts.push(detailText);
+    }
 
     let confidence = 0.84;
     if (verifiedByBalance || row.explicitSign !== null) confidence += 0.1;
     else if (row.colorHint !== null) confidence += 0.06;
-    if (title !== category) confidence += 0.03;
+    if (detailText) confidence += 0.03;
     confidence = Math.min(0.98, Math.round(confidence * 100) / 100);
 
     // Strip ALL balance data from displayed note & rawText, keeping balance only in internal _dedupKey
@@ -651,7 +681,7 @@ function parseBankStatementScreenshot(
       title: title.slice(0, 80),
       date,
       source: 'bank',
-      note: noteParts.join(' · ').slice(0, 300),
+      note: stripBalanceText(noteParts.join(' · ')).slice(0, 300),
       rawText: safeRawLine,
       confidence,
       member,
@@ -887,11 +917,18 @@ export function parseReceiptOrScreenshotText(
   if (!looksLikeSingleReceipt(lines, cleanFullText)) {
     const multi = parseNotificationsLocally(fullText, members, defaultLedger);
     if (multi.length > 0) {
-      return multi.map((d) => ({
-        ...d,
-        source: d.source === 'sms' ? 'receipt' : d.source,
-        note: `${d.note.replace(' · 自动识别，请核实', '')} · 截图离线识别`,
-      }));
+      return multi.map((d) => {
+        const useful = d.title && d.title !== d.category ? extractUsefulDetailText([d.title]) : '';
+        const baseNote = d.note.replace(' · 自动识别，请核实', '');
+        const noteParts = [baseNote, '截图离线识别'];
+        if (useful && !baseNote.includes(useful)) noteParts.push(useful);
+        return {
+          ...d,
+          title: d.category,
+          source: d.source === 'sms' ? 'receipt' : d.source,
+          note: stripBalanceText(noteParts.join(' · ')).slice(0, 300),
+        };
+      });
     }
   }
 
@@ -924,7 +961,7 @@ export function parseReceiptOrScreenshotText(
         : 'receipt';
 
   const category = detectCategory(type, cleanFullText);
-  const title = extractReceiptMerchant(lines, category, bankTag);
+  const merchantDetail = extractUsefulDetailText([extractReceiptMerchant(lines, category, bankTag)]);
 
   const member = members[0] || '公账';
   const noteParts: string[] = [];
@@ -932,7 +969,9 @@ export function parseReceiptOrScreenshotText(
   else if (source === 'alipay') noteParts.push('支付宝截图识别');
   else if (source === 'bank') noteParts.push(`${bankTag || '银行'}截图识别`);
   else noteParts.push('小票拍照/截图识别');
-  noteParts.push('请核实金额与分类');
+  if (merchantDetail && merchantDetail !== category && merchantDetail !== `${bankTag}${category}`) {
+    noteParts.push(merchantDetail);
+  }
 
   let confidence = 0.76;
   if (/(实付|实收|合计|总计|支付成功|付款成功)/.test(cleanFullText)) confidence += 0.12;
@@ -944,7 +983,7 @@ export function parseReceiptOrScreenshotText(
       type,
       amount,
       category,
-      title: sanitizeEntryTitle(title, category).slice(0, 80),
+      title: category.slice(0, 80),
       date,
       source,
       note: stripBalanceText(noteParts.join(' · ')).slice(0, 300),
