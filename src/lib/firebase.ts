@@ -12,7 +12,30 @@ import {
   getDocFromServer,
   getFirestore,
 } from 'firebase/firestore';
-import firebaseConfig from 'virtual:firebase-applet-config';
+
+type FirebaseAppletConfig = {
+  projectId?: string;
+  appId?: string;
+  apiKey?: string;
+  authDomain?: string;
+  firestoreDatabaseId?: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  measurementId?: string;
+  oAuthClientId?: string;
+  recaptchaSiteKey?: string;
+};
+
+// Use import.meta.glob so builds succeed cleanly even when firebase-applet-config.json
+// is omitted (e.g. standalone offline Android APK builds on GitHub Actions).
+const configModules = import.meta.glob<{ default?: FirebaseAppletConfig } & FirebaseAppletConfig>(
+  '../../firebase-applet-config.json',
+  { eager: true }
+);
+const rawConfigModule = configModules['../../firebase-applet-config.json'];
+const firebaseConfig: FirebaseAppletConfig | null = rawConfigModule
+  ? (rawConfigModule.default ?? rawConfigModule)
+  : null;
 
 export const hasFirebaseConfig = Boolean(
   firebaseConfig &&
