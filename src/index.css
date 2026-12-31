@@ -2,14 +2,14 @@
 
 @theme {
   --font-sans: "Manrope", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
-  --color-canvas: #f7f8f6;
+  --color-canvas: #f4f6f3;
   --color-surface: #ffffff;
-  --color-line: #e4e8e2;
-  --color-ink: #17201c;
-  --color-muted: #5d6963;
-  --color-accent: #1f6e54;
-  --color-accent-hover: #185742;
-  --color-accent-soft: #eaf3ef;
+  --color-line: #e6eae4;
+  --color-ink: #16211c;
+  --color-muted: #5f6c66;
+  --color-accent: #1b6b50;
+  --color-accent-hover: #14533e;
+  --color-accent-soft: #e9f4ee;
   --color-expense: #b45309;
   --color-expense-soft: #fef6ec;
   --color-danger: #b42318;
@@ -39,7 +39,19 @@
   }
 }
 
-/* Smooth safe-area bottom spacing for mobile browsers */
+.card-elevated {
+  background-color: #ffffff;
+  border: 1px solid rgba(22, 33, 28, 0.06);
+  box-shadow:
+    0 1px 2px rgba(22, 33, 28, 0.03),
+    0 10px 28px -18px rgba(22, 33, 28, 0.12);
+}
+
+.hero-ledger-surface {
+  background: linear-gradient(135deg, #134636 0%, #1b6b50 55%, #238061 100%);
+  box-shadow: 0 18px 36px -18px rgba(19, 70, 54, 0.42);
+}
+
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }

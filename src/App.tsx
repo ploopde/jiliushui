@@ -63,6 +63,7 @@ import { PendingInboxView } from './components/PendingInboxView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { SettingsView } from './components/SettingsView';
 import { LedgerEntrySheet } from './components/LedgerEntrySheet';
+import { APP_VERSION } from './version';
 
 function makeDefaultSettings(uid: string): HouseholdSettings {
   const preset = FAMILY_TYPE_OPTIONS[0];
@@ -501,6 +502,72 @@ function LedgerApp() {
     }
   };
 
+  const handleDirectPostItems = async (
+    items: Array<{
+      type: EntryType;
+      amount: number;
+      category: string;
+      title: string;
+      date: string;
+      source: Exclude<EntrySource, 'recurring'>;
+      note: string;
+      rawText: string;
+      confidence: number;
+      member: string;
+      scope: LedgerScope;
+      ledger: string;
+    }>
+  ) => {
+    if (items.length === 0) return;
+    if (localMode) {
+      const created: TransactionRecord[] = items.slice(0, 30).map((item) => ({
+        id: makeLocalId('tx'),
+        ownerId: 'local_device',
+        type: item.type,
+        amount: Math.round(Math.max(0.01, Number(item.amount) || 0.01) * 100) / 100,
+        category: item.category.slice(0, 30),
+        title: (item.title || item.category).slice(0, 80),
+        date: /^\d{4}-\d{2}-\d{2}$/.test(item.date) ? item.date : todayIso(),
+        member: item.member.slice(0, 30),
+        scope: item.scope,
+        ledger: item.ledger.slice(0, 30),
+        source: item.source,
+        note: (item.note || '').slice(0, 300),
+      }));
+      setTransactions((prev) => [...created, ...prev]);
+      showToast(`已自动入账 ${created.length} 笔账单`);
+      return;
+    }
+
+    if (!uid || !db) return;
+    const path = `users/${uid}/transactions`;
+    try {
+      const batch = writeBatch(db);
+      for (const item of items.slice(0, 30)) {
+        const ref = doc(collection(db, path));
+        batch.set(ref, {
+          ownerId: uid,
+          type: item.type,
+          amount: Math.round(Math.max(0.01, Number(item.amount) || 0.01) * 100) / 100,
+          category: item.category.slice(0, 30),
+          title: (item.title || item.category).slice(0, 80),
+          date: /^\d{4}-\d{2}-\d{2}$/.test(item.date) ? item.date : todayIso(),
+          member: item.member.slice(0, 30),
+          scope: item.scope,
+          ledger: item.ledger.slice(0, 30),
+          source: item.source,
+          note: (item.note || '').slice(0, 300),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      showToast(`已自动入账 ${items.slice(0, 30).length} 笔账单`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
+  };
+
   const handleConfirmPending = async (
     item: PendingItemRecord,
     updates: Partial<PendingItemRecord>
@@ -885,8 +952,8 @@ function LedgerApp() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#F7F8F6] flex items-center justify-center">
-        <p className="text-sm text-[#5D6963]">正在准备家流水…</p>
+      <div className="min-h-screen bg-[#F4F6F3] flex items-center justify-center">
+        <p className="text-sm text-[#5D6963]">正在准备家流水 {APP_VERSION}…</p>
       </div>
     );
   }
@@ -904,21 +971,22 @@ function LedgerApp() {
 
   const navItems: Array<{ key: AppTab; label: string }> = [
     { key: 'ledger', label: '流水明细' },
-    { key: 'pending', label: pendingItems.length > 0 ? `待核实 (${pendingItems.length})` : '待核实' },
+    { key: 'pending', label: pendingItems.length > 0 ? `自动记账 (${pendingItems.length})` : '自动记账' },
     { key: 'analytics', label: '统计复盘' },
     { key: 'settings', label: '家庭设置' },
   ];
 
   return (
-    <div className="min-h-screen bg-[#F7F8F6] text-[#17201C] flex flex-col">
-      <header className="sticky top-0 z-30 h-14 lg:h-16 bg-white/95 backdrop-blur-md border-b border-[#E4E8E2] no-print">
+    <div className="min-h-screen bg-[#F4F6F3] text-[#16211C] flex flex-col">
+      <header className="sticky top-0 z-30 h-14 lg:h-16 bg-white/95 backdrop-blur-md border-b border-[#E5EAE4] no-print">
         <div className="w-full max-w-6xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-8">
           <button
             type="button"
             onClick={() => setTab('ledger')}
-            className="text-lg font-bold tracking-tight text-[#17201C] whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-baseline gap-2 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            家流水
+            <span className="text-lg font-bold tracking-tight text-[#16211C]">家流水</span>
+            <span className="text-[11px] font-medium text-[#6B7872] tabular-nums">{APP_VERSION}</span>
           </button>
 
           <nav className="hidden lg:flex items-center gap-7 text-sm font-medium">
@@ -929,8 +997,8 @@ function LedgerApp() {
                 onClick={() => setTab(item.key)}
                 className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   tab === item.key
-                    ? 'border-[#1F6E54] text-[#1F6E54]'
-                    : 'border-transparent text-[#5D6963] hover:text-[#17201C]'
+                    ? 'border-[#1B6B50] text-[#1B6B50]'
+                    : 'border-transparent text-[#5D6963] hover:text-[#16211C]'
                 }`}
               >
                 {item.label}
@@ -943,7 +1011,7 @@ function LedgerApp() {
               type="button"
               onClick={() => handleUpdateSettings({ hideAmounts: !activeSettings.hideAmounts })}
               aria-label={activeSettings.hideAmounts ? '显示金额' : '隐藏金额'}
-              className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-[#5D6963] hover:bg-[#F1F3EF] cursor-pointer"
+              className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#5D6963] hover:bg-[#F1F4F0] cursor-pointer"
             >
               {activeSettings.hideAmounts ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
             </button>
@@ -953,7 +1021,7 @@ function LedgerApp() {
                 setEditingTx(null);
                 setSheetOpen(true);
               }}
-              className="hidden lg:inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-lg bg-[#1F6E54] text-white text-sm font-medium hover:bg-[#185742] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden lg:inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-xl bg-[#1B6B50] text-white text-sm font-medium hover:bg-[#14523D] transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
             >
               <Plus className="w-4 h-4" />
               记一笔
@@ -980,6 +1048,7 @@ function LedgerApp() {
               setSheetOpen(true);
             }}
             onOpenPending={() => setTab('pending')}
+            onOpenAnalytics={() => setTab('analytics')}
             onPostRecurring={handlePostRecurring}
             onSeedDemo={handleSeedDemo}
           />
@@ -991,6 +1060,7 @@ function LedgerApp() {
             settings={activeSettings}
             localMode={localMode}
             onAddPendingItems={handleAddPendingItems}
+            onDirectPostItems={handleDirectPostItems}
             onConfirmItem={handleConfirmPending}
             onIgnoreItem={handleIgnorePending}
             onBatchConfirmAll={handleBatchConfirmAll}
@@ -1025,13 +1095,13 @@ function LedgerApp() {
         )}
       </main>
 
-      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E4E8E2] pb-safe no-print">
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E5EAE4] pb-safe no-print">
         <div className="grid grid-cols-5 items-center h-[60px]">
           <button
             type="button"
             onClick={() => setTab('ledger')}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-              tab === 'ledger' ? 'text-[#1F6E54]' : 'text-[#5D6963]'
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap ${
+              tab === 'ledger' ? 'text-[#1B6B50]' : 'text-[#5D6963]'
             }`}
           >
             <BookOpen className="w-5 h-5" />
@@ -1041,13 +1111,13 @@ function LedgerApp() {
           <button
             type="button"
             onClick={() => setTab('pending')}
-            className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-              tab === 'pending' ? 'text-[#1F6E54]' : 'text-[#5D6963]'
+            className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap ${
+              tab === 'pending' ? 'text-[#1B6B50]' : 'text-[#5D6963]'
             }`}
           >
             <Inbox className="w-5 h-5" />
-            <span className="text-[11px] font-medium">
-              待核实{pendingItems.length > 0 ? `(${pendingItems.length})` : ''}
+            <span className="text-[11px] font-medium tabular-nums">
+              自动{pendingItems.length > 0 ? `(${pendingItems.length})` : ''}
             </span>
           </button>
 
@@ -1060,7 +1130,7 @@ function LedgerApp() {
             aria-label="记一笔"
             className="flex flex-col items-center justify-center cursor-pointer"
           >
-            <span className="w-11 h-11 rounded-2xl bg-[#1F6E54] text-white flex items-center justify-center shadow-sm active:scale-95 transition-transform">
+            <span className="w-11 h-11 rounded-2xl bg-[#1B6B50] text-white flex items-center justify-center shadow-md active:scale-95 transition-transform">
               <Plus className="w-6 h-6" />
             </span>
           </button>
@@ -1068,8 +1138,8 @@ function LedgerApp() {
           <button
             type="button"
             onClick={() => setTab('analytics')}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-              tab === 'analytics' ? 'text-[#1F6E54]' : 'text-[#5D6963]'
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap ${
+              tab === 'analytics' ? 'text-[#1B6B50]' : 'text-[#5D6963]'
             }`}
           >
             <BarChart3 className="w-5 h-5" />
@@ -1079,8 +1149,8 @@ function LedgerApp() {
           <button
             type="button"
             onClick={() => setTab('settings')}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-              tab === 'settings' ? 'text-[#1F6E54]' : 'text-[#5D6963]'
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap ${
+              tab === 'settings' ? 'text-[#1B6B50]' : 'text-[#5D6963]'
             }`}
           >
             <Settings className="w-5 h-5" />

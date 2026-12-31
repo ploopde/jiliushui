@@ -4,6 +4,7 @@ import {
   LogOut,
   Plus,
   Repeat,
+  Tag,
   Trash2,
   X,
 } from 'lucide-react';
@@ -16,6 +17,7 @@ import {
 } from '../types';
 import { EXPENSE_CATEGORIES, FAMILY_TYPE_OPTIONS, INCOME_CATEGORIES } from '../constants';
 import { currentMonthKey, exportTransactionsToCsv, formatMoney } from '../lib/format';
+import { APP_BUILD_DATE, APP_VERSION, VERSION_HISTORY } from '../version';
 
 interface SettingsViewProps {
   userEmail: string;
@@ -151,18 +153,18 @@ export function SettingsView({
   };
 
   return (
-    <div className="space-y-6 max-w-4xl">
+    <div className="space-y-5 max-w-4xl">
       {notice && (
-        <div className="bg-[#EAF3EF] border border-[#CBE0D6] text-[#1F6E54] text-sm rounded-xl px-4 py-2.5">
+        <div className="bg-[#EAF3EF] border border-[#CBE0D6] text-[#1B6B50] text-sm font-medium rounded-xl px-4 py-2.5">
           {notice}
         </div>
       )}
 
       {/* Account & Household Basic Info */}
-      <section className="bg-white border border-[#E4E8E2] rounded-2xl p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#EFF2ED]">
+      <section className="card-elevated rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#EDF1EC]">
           <div>
-            <h2 className="text-base font-semibold text-[#17201C]">{userName || '家庭记账人'}</h2>
+            <h2 className="text-base font-semibold text-[#16211C]">{userName || '家庭记账人'}</h2>
             <p className="text-xs text-[#5D6963] mt-0.5">{userEmail}</p>
           </div>
           <button
@@ -201,7 +203,7 @@ export function SettingsView({
           <button
             type="submit"
             disabled={saving}
-            className="min-h-[42px] px-4 rounded-xl bg-[#1F6E54] text-white text-sm font-medium hover:bg-[#185742] transition-colors cursor-pointer"
+            className="min-h-[42px] px-4 rounded-xl bg-[#1B6B50] text-white text-sm font-medium hover:bg-[#14523D] transition-colors cursor-pointer"
           >
             {saving ? '保存中…' : '保存设置'}
           </button>
@@ -209,8 +211,8 @@ export function SettingsView({
       </section>
 
       {/* Household Profile Switcher */}
-      <section className="bg-white border border-[#E4E8E2] rounded-2xl p-5">
-        <h2 className="text-base font-semibold text-[#17201C] mb-1">适用家庭模式</h2>
+      <section className="card-elevated rounded-2xl p-5">
+        <h2 className="text-base font-semibold text-[#16211C] mb-1">适用家庭模式</h2>
         <p className="text-xs text-[#5D6963] mb-4">
           切换后会自动匹配推荐的成员标签与常用账本，所有历史记录都会完整保留。
         </p>
@@ -240,8 +242,8 @@ export function SettingsView({
 
       {/* Members & Ledgers */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <section className="bg-white border border-[#E4E8E2] rounded-2xl p-5 space-y-3">
-          <h2 className="text-sm font-semibold text-[#17201C]">家庭成员标签（最多 10 个）</h2>
+        <section className="card-elevated rounded-2xl p-5 space-y-3">
+          <h2 className="text-sm font-semibold text-[#16211C]">家庭成员标签（最多 10 个）</h2>
           <div className="flex flex-wrap gap-2">
             {settings.members.map((m) => (
               <span
@@ -281,8 +283,8 @@ export function SettingsView({
           </div>
         </section>
 
-        <section className="bg-white border border-[#E4E8E2] rounded-2xl p-5 space-y-3">
-          <h2 className="text-sm font-semibold text-[#17201C]">多账本/专项标签（最多 10 个）</h2>
+        <section className="card-elevated rounded-2xl p-5 space-y-3">
+          <h2 className="text-sm font-semibold text-[#16211C]">多账本/专项标签（最多 10 个）</h2>
           <div className="flex flex-wrap gap-2">
             {settings.ledgers.map((l) => (
               <span
@@ -324,11 +326,11 @@ export function SettingsView({
       </div>
 
       {/* Recurring fixed bills */}
-      <section className="bg-white border border-[#E4E8E2] rounded-2xl p-5 space-y-4">
+      <section className="card-elevated rounded-2xl p-5 space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-[#17201C] flex items-center gap-1.5">
-              <Repeat className="w-4 h-4 text-[#1F6E54]" />
+            <h2 className="text-base font-semibold text-[#16211C] flex items-center gap-1.5">
+              <Repeat className="w-4 h-4 text-[#1B6B50]" />
               周期固定收支（房贷、物业、工资等）
             </h2>
             <p className="text-xs text-[#5D6963] mt-0.5">每月一键记入账本，不必重复填写</p>
@@ -462,8 +464,8 @@ export function SettingsView({
       </section>
 
       {/* Display & Data Ownership */}
-      <section className="bg-white border border-[#E4E8E2] rounded-2xl p-5 space-y-4">
-        <h2 className="text-base font-semibold text-[#17201C]">显示关怀与数据管理</h2>
+      <section className="card-elevated rounded-2xl p-5 space-y-4">
+        <h2 className="text-base font-semibold text-[#16211C]">显示关怀与数据管理</h2>
         <div className="divide-y divide-[#EFF2ED]">
           <div className="py-3 flex items-center justify-between gap-4">
             <div>
@@ -516,11 +518,55 @@ export function SettingsView({
             <button
               type="button"
               onClick={onSeedDemo}
-              className="min-h-[42px] px-4 rounded-xl border border-[#D5DBD2] bg-white text-sm font-medium text-[#17201C] hover:bg-[#F7F8F6] cursor-pointer"
+              className="min-h-[42px] px-4 rounded-xl border border-[#D5DBD2] bg-white text-sm font-medium text-[#16211C] hover:bg-[#F4F6F3] cursor-pointer"
             >
               载入示例家庭数据
             </button>
           )}
+        </div>
+      </section>
+
+      {/* Version & Release Notes */}
+      <section className="card-elevated rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EDF1EC]">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-[#EAF3EF] text-[#1B6B50] flex items-center justify-center shrink-0">
+              <Tag className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-[#16211C]">关于家流水与版本记录</h2>
+              <p className="text-xs text-[#5D6963] mt-0.5 tabular-nums">
+                当前版本：{APP_VERSION} · 更新于 {APP_BUILD_DATE}
+              </p>
+            </div>
+          </div>
+          <span className="text-xs font-semibold text-[#1B6B50] tabular-nums">
+            {localMode ? '本机离线版' : '云端同步版'} · {APP_VERSION}
+          </span>
+        </div>
+
+        <div className="space-y-4">
+          {VERSION_HISTORY.map((entry, idx) => (
+            <div
+              key={entry.version}
+              className={`${idx > 0 ? 'pt-3.5 border-t border-[#EDF1EC]' : ''}`}
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <p className="text-sm font-semibold text-[#16211C] tabular-nums">
+                  {entry.version} · {entry.title}
+                </p>
+                <span className="text-xs text-[#5D6963] tabular-nums">{entry.date}</span>
+              </div>
+              <ul className="mt-2 space-y-1 text-xs text-[#4C5953] leading-relaxed">
+                {entry.notes.map((note) => (
+                  <li key={note} className="flex gap-2">
+                    <span className="text-[#1B6B50] shrink-0">·</span>
+                    <span>{note}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </div>
       </section>
     </div>

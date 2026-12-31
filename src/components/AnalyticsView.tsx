@@ -3,6 +3,9 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -19,6 +22,7 @@ import {
 import { FAMILY_TYPE_OPTIONS } from '../constants';
 import { exportTransactionsToCsv, formatMoney, getPeriodRange } from '../lib/format';
 import { buildLocalPeriodSummary } from '../lib/localParser';
+import { CategoryIcon, getCategoryColor } from './CategoryIcon';
 
 interface AnalyticsViewProps {
   transactions: TransactionRecord[];
@@ -45,10 +49,7 @@ export function AnalyticsView({
   const now = new Date();
   const [periodType, setPeriodType] = useState<PeriodType>('quarter');
   const [year, setYear] = useState<number>(now.getFullYear());
-  const [subIndex, setSubIndex] = useState<number>(() => {
-    const q = Math.floor(now.getMonth() / 3) + 1;
-    return q;
-  });
+  const [subIndex, setSubIndex] = useState<number>(() => Math.floor(now.getMonth() / 3) + 1);
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState('');
 
@@ -82,7 +83,6 @@ export function AnalyticsView({
     let income = 0;
     let expense = 0;
     let publicExp = 0;
-    let privateExp = 0;
     const expCatMap = new Map<string, number>();
     const incCatMap = new Map<string, number>();
     const memberMap = new Map<string, number>();
@@ -103,7 +103,6 @@ export function AnalyticsView({
         expense += t.amount;
         b.expense += t.amount;
         if (t.scope === 'public') publicExp += t.amount;
-        else privateExp += t.amount;
         expCatMap.set(t.category, (expCatMap.get(t.category) || 0) + t.amount);
         memberMap.set(t.member, (memberMap.get(t.member) || 0) + t.amount);
       }
@@ -132,7 +131,6 @@ export function AnalyticsView({
         label: `${m}月`,
         收入: Math.round(b.income * 100) / 100,
         支出: Math.round(b.expense * 100) / 100,
-        结余: Math.round((b.income - b.expense) * 100) / 100,
       };
     });
 
@@ -151,7 +149,6 @@ export function AnalyticsView({
       prevIncome,
       prevExpense,
       publicExp,
-      privateExp,
       expCats: toSortedList(expCatMap, expense),
       incCats: toSortedList(incCatMap, income),
       members: toSortedList(memberMap, expense),
@@ -213,9 +210,7 @@ export function AnalyticsView({
         }),
       });
       const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.error || '生成复盘小结失败。');
-      }
+      if (!resp.ok) throw new Error(data.error || '生成复盘小结失败。');
       await onSaveSummary({
         periodKey: range.periodKey,
         periodType: periodType as SummaryPeriodType,
@@ -233,18 +228,19 @@ export function AnalyticsView({
 
   const deltaLabel = (cur: number, prev: number) => {
     if (prev <= 0) return '上期无记录';
-    const diff = cur - prev;
-    const pct = Math.round((diff / prev) * 100);
+    const pct = Math.round(((cur - prev) / prev) * 100);
     if (pct === 0) return '与上期持平';
-    return `${pct > 0 ? '较上期上升' : '较上期下降'} ${Math.abs(pct)}%`;
+    return `${pct > 0 ? '较上期 +' : '较上期 '}${pct}%`;
   };
+
+  const donutData = stats.expCats.slice(0, 6);
 
   return (
     <div className="space-y-6">
       {/* Period Selector */}
-      <section className="bg-white border border-[#E4E8E2] rounded-2xl p-4 sm:p-5 space-y-3.5 no-print">
+      <section className="card-elevated rounded-2xl p-4 sm:p-5 space-y-3.5 no-print">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex items-center p-1 bg-[#EAEFEA] rounded-xl overflow-x-auto max-w-full">
+          <div className="inline-flex items-center p-1 bg-[#E8ECE6] rounded-xl overflow-x-auto max-w-full">
             {(
               [
                 ['month', '月度'],
@@ -259,8 +255,8 @@ export function AnalyticsView({
                 onClick={() => handlePeriodTypeChange(val)}
                 className={`px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   periodType === val
-                    ? 'bg-white text-[#17201C] shadow-xs'
-                    : 'text-[#5D6963] hover:text-[#17201C]'
+                    ? 'bg-white text-[#16211C] shadow-xs'
+                    : 'text-[#5F6C66] hover:text-[#16211C]'
                 }`}
               >
                 {label}
@@ -273,7 +269,7 @@ export function AnalyticsView({
               value={year}
               onChange={(e) => setYear(Number(e.target.value))}
               aria-label="选择年份"
-              className="min-h-[38px] px-3 rounded-lg border border-[#D5DBD2] bg-white text-sm tabular-nums text-[#17201C] outline-none"
+              className="min-h-[38px] px-3 rounded-xl border border-[#DCE2DA] bg-white text-sm tabular-nums text-[#16211C] outline-none"
             >
               {availableYears.map((y) => (
                 <option key={y} value={y}>
@@ -285,7 +281,7 @@ export function AnalyticsView({
               type="button"
               onClick={() => exportTransactionsToCsv(stats.rows, `家流水-${range.periodKey}.csv`)}
               disabled={stats.rows.length === 0}
-              className="min-h-[38px] px-3 rounded-lg border border-[#D5DBD2] bg-white text-xs font-medium text-[#3E4944] hover:bg-[#F7F8F6] flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50 cursor-pointer"
+              className="min-h-[38px] px-3 rounded-xl border border-[#DCE2DA] bg-white text-xs font-medium text-[#33403A] hover:bg-[#F5F7F4] flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               导出
@@ -293,7 +289,7 @@ export function AnalyticsView({
             <button
               type="button"
               onClick={() => window.print()}
-              className="hidden sm:flex min-h-[38px] px-3 rounded-lg border border-[#D5DBD2] bg-white text-xs font-medium text-[#3E4944] hover:bg-[#F7F8F6] items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="hidden sm:flex min-h-[38px] px-3 rounded-xl border border-[#DCE2DA] bg-white text-xs font-medium text-[#33403A] hover:bg-[#F5F7F4] items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
               打印
@@ -308,10 +304,10 @@ export function AnalyticsView({
                 key={q}
                 type="button"
                 onClick={() => setSubIndex(q)}
-                className={`min-h-[36px] px-4 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[36px] px-4 rounded-xl text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
                   subIndex === q
-                    ? 'bg-[#EAF3EF] border-[#1F6E54] text-[#1F6E54]'
-                    : 'bg-white border-[#E4E8E2] text-[#5D6963] hover:text-[#17201C]'
+                    ? 'bg-[#E9F4EE] border-[#1B6B50] text-[#1B6B50]'
+                    : 'bg-white border-[#E6EAE4] text-[#5F6C66] hover:text-[#16211C]'
                 }`}
               >
                 第{q}季度（{(q - 1) * 3 + 1}-{q * 3}月）
@@ -330,10 +326,10 @@ export function AnalyticsView({
                 key={idx}
                 type="button"
                 onClick={() => setSubIndex(Number(idx))}
-                className={`min-h-[36px] px-4 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[36px] px-4 rounded-xl text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
                   subIndex === idx
-                    ? 'bg-[#EAF3EF] border-[#1F6E54] text-[#1F6E54]'
-                    : 'bg-white border-[#E4E8E2] text-[#5D6963] hover:text-[#17201C]'
+                    ? 'bg-[#E9F4EE] border-[#1B6B50] text-[#1B6B50]'
+                    : 'bg-white border-[#E6EAE4] text-[#5F6C66] hover:text-[#16211C]'
                 }`}
               >
                 {label}
@@ -351,8 +347,8 @@ export function AnalyticsView({
                 onClick={() => setSubIndex(m)}
                 className={`min-h-[34px] px-3 rounded-lg text-xs font-medium border transition-colors tabular-nums cursor-pointer ${
                   subIndex === m
-                    ? 'bg-[#EAF3EF] border-[#1F6E54] text-[#1F6E54]'
-                    : 'bg-white border-[#E4E8E2] text-[#5D6963] hover:text-[#17201C]'
+                    ? 'bg-[#E9F4EE] border-[#1B6B50] text-[#1B6B50]'
+                    : 'bg-white border-[#E6EAE4] text-[#5F6C66] hover:text-[#16211C]'
                 }`}
               >
                 {m}月
@@ -362,62 +358,62 @@ export function AnalyticsView({
         )}
       </section>
 
-      {/* 4-column KPI summary strip */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white border border-[#E4E8E2] rounded-2xl p-4 sm:p-5">
-          <p className="text-xs text-[#5D6963]">{range.label}收入</p>
-          <p className="mt-1.5 text-xl sm:text-2xl font-bold tabular-nums text-[#1F6E54] truncate">
+      {/* 4-column KPI strip */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="card-elevated rounded-2xl p-4 sm:p-5">
+          <p className="text-xs text-[#5F6C66]">{range.label}收入</p>
+          <p className="mt-1.5 text-xl sm:text-2xl font-bold tabular-nums text-[#1B6B50] truncate">
             {formatMoney(stats.income, settings.hideAmounts)}
           </p>
-          <p className="mt-1 text-xs text-[#5D6963]">{deltaLabel(stats.income, stats.prevIncome)}</p>
+          <p className="mt-1 text-xs text-[#5F6C66] tabular-nums">{deltaLabel(stats.income, stats.prevIncome)}</p>
         </div>
-        <div className="bg-white border border-[#E4E8E2] rounded-2xl p-4 sm:p-5">
-          <p className="text-xs text-[#5D6963]">{range.label}支出</p>
-          <p className="mt-1.5 text-xl sm:text-2xl font-bold tabular-nums text-[#17201C] truncate">
+        <div className="card-elevated rounded-2xl p-4 sm:p-5">
+          <p className="text-xs text-[#5F6C66]">{range.label}支出</p>
+          <p className="mt-1.5 text-xl sm:text-2xl font-bold tabular-nums text-[#16211C] truncate">
             {formatMoney(stats.expense, settings.hideAmounts)}
           </p>
-          <p className="mt-1 text-xs text-[#5D6963]">{deltaLabel(stats.expense, stats.prevExpense)}</p>
+          <p className="mt-1 text-xs text-[#5F6C66] tabular-nums">{deltaLabel(stats.expense, stats.prevExpense)}</p>
         </div>
-        <div className="bg-white border border-[#E4E8E2] rounded-2xl p-4 sm:p-5">
-          <p className="text-xs text-[#5D6963]">期间净结余</p>
+        <div className="card-elevated rounded-2xl p-4 sm:p-5">
+          <p className="text-xs text-[#5F6C66]">期间净结余</p>
           <p
             className={`mt-1.5 text-xl sm:text-2xl font-bold tabular-nums truncate ${
-              stats.net >= 0 ? 'text-[#1F6E54]' : 'text-[#B42318]'
+              stats.net >= 0 ? 'text-[#1B6B50]' : 'text-[#B42318]'
             }`}
           >
             {formatMoney(stats.net, settings.hideAmounts)}
           </p>
-          <p className="mt-1 text-xs text-[#5D6963] tabular-nums">共 {stats.rows.length} 笔流水</p>
+          <p className="mt-1 text-xs text-[#5F6C66] tabular-nums">共 {stats.rows.length} 笔流水</p>
         </div>
-        <div className="bg-white border border-[#E4E8E2] rounded-2xl p-4 sm:p-5">
-          <p className="text-xs text-[#5D6963]">家庭结余率</p>
-          <p className="mt-1.5 text-xl sm:text-2xl font-bold tabular-nums text-[#17201C]">
+        <div className="card-elevated rounded-2xl p-4 sm:p-5">
+          <p className="text-xs text-[#5F6C66]">家庭结余率</p>
+          <p className="mt-1.5 text-xl sm:text-2xl font-bold tabular-nums text-[#16211C]">
             {settings.hideAmounts ? '***' : `${stats.savingsRate.toFixed(1)}%`}
           </p>
-          <p className="mt-1 text-xs text-[#5D6963]">
-            公账 {stats.expense > 0 ? Math.round((stats.publicExp / stats.expense) * 100) : 0}%
+          <p className="mt-1 text-xs text-[#5F6C66] tabular-nums">
+            公账占 {stats.expense > 0 ? Math.round((stats.publicExp / stats.expense) * 100) : 0}%
           </p>
         </div>
       </section>
 
-      {/* Quarterly / Semi-Annual / Annual Review Summary Card */}
+      {/* Editorial Quarterly / Semi-Annual / Annual Review */}
       {periodType !== 'month' && (
-        <section className="bg-white border border-[#E4E8E2] rounded-2xl p-5">
+        <section className="hero-ledger-surface rounded-3xl p-5 sm:p-6 text-white">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
             <div>
-              <h2 className="text-base font-semibold text-[#17201C]">
+              <h2 className="text-base sm:text-lg font-bold">
                 {range.label}
                 {periodType === 'quarter' ? '分析小结' : periodType === 'half' ? '半年度小结' : '年度总复盘'}
               </h2>
-              <p className="text-xs text-[#5D6963] mt-0.5">
-                结合本周期收支结构、环比变化和你的备注自动梳理并保存
+              <p className="text-xs text-white/75 mt-0.5">
+                汇总收支结构、环比变化与家庭备注，自动为你梳理一份清晰小结
               </p>
             </div>
             <button
               type="button"
               disabled={generating || stats.rows.length === 0}
               onClick={handleGenerateSummary}
-              className="min-h-[40px] px-4 rounded-xl bg-[#1F6E54] text-white text-xs sm:text-sm font-medium hover:bg-[#185742] flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap no-print"
+              className="min-h-[40px] px-4 rounded-xl bg-white text-[#1B6B50] text-xs sm:text-sm font-semibold hover:bg-white/95 flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap no-print"
             >
               <RefreshCw className={`w-4 h-4 ${generating ? 'animate-spin' : ''}`} />
               {generating ? '正在生成…' : savedSummary ? '重新生成小结' : '生成本期复盘'}
@@ -425,23 +421,21 @@ export function AnalyticsView({
           </div>
 
           {genError && (
-            <p className="mb-3 text-xs text-[#B42318] bg-[#FEF3F2] border border-[#FECDCA] rounded-lg px-3 py-2">
+            <p className="mb-3 text-xs text-[#FEE4E2] bg-white/15 rounded-xl px-3.5 py-2">
               {genError}
             </p>
           )}
 
           {savedSummary ? (
-            <div className="space-y-4 pt-2 border-t border-[#EFF2ED]">
+            <div className="space-y-4 pt-3 border-t border-white/15">
               <div>
-                <h3 className="text-base font-semibold text-[#1F6E54]">{savedSummary.headline}</h3>
-                <p className="mt-2 text-sm text-[#3E4944] leading-relaxed">
-                  {savedSummary.overview}
-                </p>
+                <h3 className="text-base font-semibold text-white">{savedSummary.headline}</h3>
+                <p className="mt-1.5 text-sm text-white/85 leading-relaxed">{savedSummary.overview}</p>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                <div>
-                  <h4 className="text-xs font-semibold text-[#17201C] mb-2">关键观察</h4>
-                  <ul className="space-y-1.5 text-sm text-[#3E4944]">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="bg-white/10 rounded-2xl p-4">
+                  <h4 className="text-xs font-semibold text-white/90 mb-2">关键观察</h4>
+                  <ul className="space-y-1.5 text-xs sm:text-sm text-white/85">
                     {savedSummary.highlights.map((h, i) => (
                       <li key={i} className="leading-relaxed">
                         {i + 1}. {h}
@@ -449,9 +443,9 @@ export function AnalyticsView({
                     ))}
                   </ul>
                 </div>
-                <div>
-                  <h4 className="text-xs font-semibold text-[#17201C] mb-2">生活优化建议</h4>
-                  <ul className="space-y-1.5 text-sm text-[#3E4944]">
+                <div className="bg-white/10 rounded-2xl p-4">
+                  <h4 className="text-xs font-semibold text-white/90 mb-2">实用建议</h4>
+                  <ul className="space-y-1.5 text-xs sm:text-sm text-white/85">
                     {savedSummary.suggestions.map((s, i) => (
                       <li key={i} className="leading-relaxed">
                         {i + 1}. {s}
@@ -462,83 +456,149 @@ export function AnalyticsView({
               </div>
             </div>
           ) : (
-            <p className="text-sm text-[#5D6963] pt-2 border-t border-[#EFF2ED]">
+            <p className="text-sm text-white/80 pt-3 border-t border-white/15">
               {stats.rows.length === 0
-                ? '本周期暂无流水数据，记账后再点击生成复盘。'
-                : '点击右上角“生成本期复盘”，为你总结本季/半年/全年的收支亮点与实用建议。'}
+                ? '本周期暂无流水记录，记账后即可一键生成复盘。'
+                : '点击右上角“生成本期复盘”，自动总结本季/半年/全年的花钱规律与优化建议。'}
             </p>
           )}
         </section>
       )}
 
-      {/* Trend chart */}
-      {range.months.length > 1 && (
-        <section className="bg-white border border-[#E4E8E2] rounded-2xl p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-base font-semibold text-[#17201C]">月度收支趋势</h2>
-            <div className="flex items-center gap-4 text-xs text-[#5D6963]">
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-xs bg-[#1F6E54]" />
-                收入
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-xs bg-[#D97706]" />
-                支出
-              </span>
+      {/* Charts row: Bar trend + Donut category share */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {range.months.length > 1 && (
+          <section className="lg:col-span-7 card-elevated rounded-2xl p-5">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-base font-semibold text-[#16211C]">月度收支趋势</h2>
+              <div className="flex items-center gap-4 text-xs text-[#5F6C66]">
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-[#1B6B50]" />
+                  收入
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-[#D97706]" />
+                  支出
+                </span>
+              </div>
             </div>
-          </div>
-          <div className="w-full h-64 sm:h-72">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={stats.monthlySeries} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#EFF2ED" vertical={false} />
-                <XAxis dataKey="label" tick={{ fill: '#5D6963', fontSize: 12 }} axisLine={false} tickLine={false} />
-                <YAxis
-                  tick={{ fill: '#5D6963', fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  tickFormatter={(v) => (settings.hideAmounts ? '*' : `${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`)}
-                />
-                <Tooltip
-                  formatter={(value: unknown) =>
-                    settings.hideAmounts ? '¥ ****' : `¥${Number(value).toLocaleString('zh-CN')}`
-                  }
-                  contentStyle={{
-                    borderRadius: '12px',
-                    border: '1px solid #E4E8E2',
-                    fontSize: '12px',
-                  }}
-                />
-                <Bar dataKey="收入" fill="#1F6E54" radius={[6, 6, 0, 0]} maxBarSize={28} />
-                <Bar dataKey="支出" fill="#D97706" radius={[6, 6, 0, 0]} maxBarSize={28} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </section>
-      )}
+            <div className="w-full h-64 sm:h-72">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={stats.monthlySeries} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#EEF1EC" vertical={false} />
+                  <XAxis dataKey="label" tick={{ fill: '#5F6C66', fontSize: 12 }} axisLine={false} tickLine={false} />
+                  <YAxis
+                    tick={{ fill: '#5F6C66', fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    tickFormatter={(v) =>
+                      settings.hideAmounts ? '*' : `${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`
+                    }
+                  />
+                  <Tooltip
+                    formatter={(value: unknown) =>
+                      settings.hideAmounts ? '¥ ****' : `¥${Number(value).toLocaleString('zh-CN')}`
+                    }
+                    contentStyle={{
+                      borderRadius: '14px',
+                      border: '1px solid #E6EAE4',
+                      boxShadow: '0 8px 24px -12px rgba(22,33,28,0.18)',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Bar dataKey="收入" fill="#1B6B50" radius={[7, 7, 0, 0]} maxBarSize={26} />
+                  <Bar dataKey="支出" fill="#D97706" radius={[7, 7, 0, 0]} maxBarSize={26} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </section>
+        )}
 
-      {/* Breakdown grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Expense Categories */}
-        <section className="bg-white border border-[#E4E8E2] rounded-2xl p-5">
-          <h2 className="text-base font-semibold text-[#17201C] mb-4">支出类别排行</h2>
-          {stats.expCats.length === 0 ? (
-            <p className="text-sm text-[#5D6963]">本周期暂无支出记录。</p>
+        <section
+          className={`${range.months.length > 1 ? 'lg:col-span-5' : 'lg:col-span-12'} card-elevated rounded-2xl p-5`}
+        >
+          <h2 className="text-base font-semibold text-[#16211C] mb-3">支出占比分布</h2>
+          {donutData.length === 0 ? (
+            <p className="text-sm text-[#5F6C66] py-12 text-center">本周期暂无支出数据</p>
           ) : (
-            <div className="space-y-3">
-              {stats.expCats.map((cat) => (
-                <div key={cat.name}>
-                  <div className="flex items-center justify-between text-sm mb-1">
-                    <span className="text-[#17201C] font-medium">{cat.name}</span>
-                    <span className="tabular-nums text-[#3E4944]">
-                      {formatMoney(cat.value, settings.hideAmounts)}{' '}
-                      <span className="text-xs text-[#5D6963] ml-1">{cat.percent}%</span>
-                    </span>
-                  </div>
-                  <div className="h-2 rounded-full bg-[#F1F3EF] overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-[#D97706]"
-                      style={{ width: `${Math.max(2, cat.percent)}%` }}
+            <div className="flex flex-col items-center">
+              <div className="w-full h-52">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={donutData}
+                      dataKey="value"
+                      nameKey="name"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={56}
+                      outerRadius={82}
+                      paddingAngle={2}
+                    >
+                      {donutData.map((entry) => (
+                        <Cell key={entry.name} fill={getCategoryColor(entry.name)} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      formatter={(value: unknown) =>
+                        settings.hideAmounts ? '¥ ****' : `¥${Number(value).toLocaleString('zh-CN')}`
+                      }
+                      contentStyle={{
+                        borderRadius: '12px',
+                        border: '1px solid #E6EAE4',
+                        fontSize: '12px',
+                      }}
                     />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="w-full grid grid-cols-2 gap-x-4 gap-y-2 mt-2">
+                {donutData.map((d) => (
+                  <div key={d.name} className="flex items-center justify-between text-xs">
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: getCategoryColor(d.name) }}
+                      />
+                      <span className="text-[#33403A] truncate">{d.name}</span>
+                    </span>
+                    <span className="tabular-nums text-[#5F6C66] ml-1">{d.percent}%</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Category ranking with CategoryIcon tiles */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <section className="card-elevated rounded-2xl p-5">
+          <h2 className="text-base font-semibold text-[#16211C] mb-4">支出类别排行</h2>
+          {stats.expCats.length === 0 ? (
+            <p className="text-sm text-[#5F6C66]">本周期暂无支出记录。</p>
+          ) : (
+            <div className="space-y-3.5">
+              {stats.expCats.map((cat) => (
+                <div key={cat.name} className="flex items-center gap-3">
+                  <CategoryIcon category={cat.name} size="sm" />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between text-sm mb-1">
+                      <span className="text-[#16211C] font-medium truncate">{cat.name}</span>
+                      <span className="tabular-nums text-[#33403A] whitespace-nowrap ml-2">
+                        {formatMoney(cat.value, settings.hideAmounts)}{' '}
+                        <span className="text-xs text-[#5F6C66]">{cat.percent}%</span>
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-[#EEF1EC] overflow-hidden">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${Math.max(3, cat.percent)}%`,
+                          backgroundColor: getCategoryColor(cat.name),
+                        }}
+                      />
+                    </div>
                   </div>
                 </div>
               ))}
@@ -546,28 +606,30 @@ export function AnalyticsView({
           )}
         </section>
 
-        {/* Income Categories & Members */}
-        <div className="space-y-6">
-          <section className="bg-white border border-[#E4E8E2] rounded-2xl p-5">
-            <h2 className="text-base font-semibold text-[#17201C] mb-4">收入来源构成</h2>
+        <div className="space-y-5">
+          <section className="card-elevated rounded-2xl p-5">
+            <h2 className="text-base font-semibold text-[#16211C] mb-4">收入来源构成</h2>
             {stats.incCats.length === 0 ? (
-              <p className="text-sm text-[#5D6963]">本周期暂无收入记录。</p>
+              <p className="text-sm text-[#5F6C66]">本周期暂无收入记录。</p>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-3.5">
                 {stats.incCats.map((cat) => (
-                  <div key={cat.name}>
-                    <div className="flex items-center justify-between text-sm mb-1">
-                      <span className="text-[#17201C] font-medium">{cat.name}</span>
-                      <span className="tabular-nums text-[#1F6E54]">
-                        {formatMoney(cat.value, settings.hideAmounts)}{' '}
-                        <span className="text-xs text-[#5D6963] ml-1">{cat.percent}%</span>
-                      </span>
-                    </div>
-                    <div className="h-2 rounded-full bg-[#F1F3EF] overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-[#1F6E54]"
-                        style={{ width: `${Math.max(2, cat.percent)}%` }}
-                      />
+                  <div key={cat.name} className="flex items-center gap-3">
+                    <CategoryIcon category={cat.name} size="sm" />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between text-sm mb-1">
+                        <span className="text-[#16211C] font-medium truncate">{cat.name}</span>
+                        <span className="tabular-nums text-[#1B6B50] font-medium whitespace-nowrap ml-2">
+                          {formatMoney(cat.value, settings.hideAmounts)}{' '}
+                          <span className="text-xs text-[#5F6C66]">{cat.percent}%</span>
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-[#EEF1EC] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[#1B6B50]"
+                          style={{ width: `${Math.max(3, cat.percent)}%` }}
+                        />
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -575,18 +637,18 @@ export function AnalyticsView({
             )}
           </section>
 
-          <section className="bg-white border border-[#E4E8E2] rounded-2xl p-5">
-            <h2 className="text-base font-semibold text-[#17201C] mb-4">成员支出占比</h2>
+          <section className="card-elevated rounded-2xl p-5">
+            <h2 className="text-base font-semibold text-[#16211C] mb-3">成员支出占比</h2>
             {stats.members.length === 0 ? (
-              <p className="text-sm text-[#5D6963]">本周期暂无成员支出数据。</p>
+              <p className="text-sm text-[#5F6C66]">本周期暂无成员支出数据。</p>
             ) : (
-              <div className="divide-y divide-[#EFF2ED]">
+              <div className="divide-y divide-[#F0F3EE]">
                 {stats.members.map((m) => (
                   <div key={m.name} className="py-2.5 flex items-center justify-between text-sm">
-                    <span className="text-[#17201C] font-medium">{m.name}</span>
-                    <span className="tabular-nums text-[#3E4944]">
+                    <span className="text-[#16211C] font-medium">{m.name}</span>
+                    <span className="tabular-nums text-[#33403A]">
                       {formatMoney(m.value, settings.hideAmounts)}{' '}
-                      <span className="text-xs text-[#5D6963] ml-1">{m.percent}%</span>
+                      <span className="text-xs text-[#5F6C66] ml-1">{m.percent}%</span>
                     </span>
                   </div>
                 ))}

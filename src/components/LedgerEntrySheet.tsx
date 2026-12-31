@@ -3,6 +3,7 @@ import { Trash2, X } from 'lucide-react';
 import { EntryType, LedgerScope, TransactionRecord } from '../types';
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '../constants';
 import { todayIso } from '../lib/format';
+import { CategoryIcon } from './CategoryIcon';
 
 interface LedgerEntrySheetProps {
   open: boolean;
@@ -151,38 +152,36 @@ export function LedgerEntrySheet({
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-lg max-h-[92vh] bg-white rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden"
+        className="w-full sm:max-w-lg max-h-[92vh] bg-white rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Mobile grab handle */}
         <div className="sm:hidden pt-3 pb-1 flex justify-center">
           <div className="w-10 h-1 rounded-full bg-[#D5DBD2]" />
         </div>
 
-        <div className="px-5 py-3.5 border-b border-[#E4E8E2] flex items-center justify-between gap-4">
-          <h2 className="text-base font-semibold text-[#17201C]">
+        <div className="px-5 py-3.5 border-b border-[#EEF1EC] flex items-center justify-between gap-4">
+          <h2 className="text-base font-semibold text-[#16211C]">
             {editing ? '修改流水记录' : '记一笔'}
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="关闭"
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-[#5D6963] hover:bg-[#F1F3EF] transition-colors cursor-pointer"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#5F6C66] hover:bg-[#F1F3EF] transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-          {/* Income / Expense segmented toggle */}
-          <div className="grid grid-cols-2 gap-1 p-1 bg-[#F1F3EF] rounded-xl">
+          <div className="grid grid-cols-2 gap-1 p-1 bg-[#EFF2ED] rounded-2xl">
             <button
               type="button"
               onClick={() => handleTypeChange('expense')}
-              className={`min-h-[42px] rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+              className={`min-h-[42px] rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
                 type === 'expense'
-                  ? 'bg-white text-[#B45309] shadow-sm'
-                  : 'text-[#5D6963] hover:text-[#17201C]'
+                  ? 'bg-white text-[#B45309] shadow-xs'
+                  : 'text-[#5F6C66] hover:text-[#16211C]'
               }`}
             >
               支出
@@ -190,21 +189,20 @@ export function LedgerEntrySheet({
             <button
               type="button"
               onClick={() => handleTypeChange('income')}
-              className={`min-h-[42px] rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+              className={`min-h-[42px] rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
                 type === 'income'
-                  ? 'bg-white text-[#1F6E54] shadow-sm'
-                  : 'text-[#5D6963] hover:text-[#17201C]'
+                  ? 'bg-white text-[#1B6B50] shadow-xs'
+                  : 'text-[#5F6C66] hover:text-[#16211C]'
               }`}
             >
               收入
             </button>
           </div>
 
-          {/* Amount input */}
-          <div>
-            <label className="block text-xs font-medium text-[#5D6963] mb-1.5">金额（元）</label>
-            <div className="flex items-center border border-[#D5DBD2] focus-within:border-[#1F6E54] rounded-xl px-4 py-2.5 bg-white">
-              <span className="text-xl font-semibold text-[#5D6963] mr-2">¥</span>
+          <div className="rounded-2xl bg-[#F7F9F6] border border-[#E6EAE4] px-4 py-3">
+            <label className="block text-xs font-medium text-[#5F6C66] mb-1">金额（元）</label>
+            <div className="flex items-center">
+              <span className="text-2xl font-bold text-[#5F6C66] mr-2">¥</span>
               <input
                 type="number"
                 step="0.01"
@@ -214,17 +212,17 @@ export function LedgerEntrySheet({
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 required
-                className="w-full text-2xl font-bold tabular-nums text-[#17201C] bg-transparent outline-none"
+                className="w-full text-3xl font-bold tabular-nums text-[#16211C] bg-transparent outline-none"
               />
             </div>
             {!editing && (
-              <div className="flex flex-wrap gap-2 mt-2">
+              <div className="flex flex-wrap gap-2 mt-2.5">
                 {QUICK_AMOUNTS.map((v) => (
                   <button
                     key={v}
                     type="button"
                     onClick={() => setAmount(String(v))}
-                    className="px-3 py-1.5 text-xs font-medium tabular-nums rounded-lg bg-[#F1F3EF] text-[#3E4944] hover:bg-[#E4E8E2] transition-colors cursor-pointer"
+                    className="px-3 py-1 text-xs font-medium tabular-nums rounded-lg bg-white border border-[#E6EAE4] text-[#3E4944] hover:border-[#1B6B50] transition-colors cursor-pointer"
                   >
                     ¥{v}
                   </button>
@@ -233,12 +231,11 @@ export function LedgerEntrySheet({
             )}
           </div>
 
-          {/* Category grid */}
           <div>
-            <label className="block text-xs font-medium text-[#5D6963] mb-1.5">
-              {type === 'income' ? '收入类别' : '支出类别'}
+            <label className="block text-xs font-medium text-[#5F6C66] mb-2">
+              {type === 'income' ? '选择收入类别' : '选择支出类别'}
             </label>
-            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
               {categories.map((cat) => {
                 const active = category === cat;
                 return (
@@ -246,54 +243,55 @@ export function LedgerEntrySheet({
                     key={cat}
                     type="button"
                     onClick={() => setCategory(cat)}
-                    className={`min-h-[40px] px-2 py-2 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap truncate cursor-pointer ${
+                    className={`py-2 px-1 rounded-2xl flex flex-col items-center gap-1 border transition-all cursor-pointer ${
                       active
                         ? type === 'income'
-                          ? 'bg-[#EAF3EF] border-[#1F6E54] text-[#1F6E54]'
-                          : 'bg-[#FEF6EC] border-[#B45309] text-[#B45309]'
-                        : 'bg-white border-[#E4E8E2] text-[#3E4944] hover:bg-[#F7F8F6]'
+                          ? 'bg-[#E9F4EE] border-[#1B6B50]'
+                          : 'bg-[#FEF6EC] border-[#B45309]'
+                        : 'bg-white border-transparent hover:bg-[#F5F7F4]'
                     }`}
                   >
-                    {cat}
+                    <CategoryIcon category={cat} size="sm" />
+                    <span className="text-[11px] font-medium text-[#16211C] whitespace-nowrap truncate max-w-full">
+                      {cat}
+                    </span>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Title & Date */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-[#5D6963] mb-1.5">事项说明</label>
+              <label className="block text-xs font-medium text-[#5F6C66] mb-1.5">事项说明</label>
               <input
                 type="text"
                 maxLength={80}
                 placeholder="例如：菜市场买排骨、上班地铁"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-[#D5DBD2] focus:border-[#1F6E54] outline-none text-sm text-[#17201C]"
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-[#DCE2DA] focus:border-[#1B6B50] outline-none text-sm text-[#16211C]"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#5D6963] mb-1.5">日期</label>
+              <label className="block text-xs font-medium text-[#5F6C66] mb-1.5">日期</label>
               <input
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
                 required
-                className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-[#D5DBD2] focus:border-[#1F6E54] outline-none text-sm tabular-nums text-[#17201C]"
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-[#DCE2DA] focus:border-[#1B6B50] outline-none text-sm tabular-nums text-[#16211C]"
               />
             </div>
           </div>
 
-          {/* Member, Scope, Ledger */}
           <div className="grid grid-cols-3 gap-2.5">
             <div>
-              <label className="block text-xs font-medium text-[#5D6963] mb-1.5">成员</label>
+              <label className="block text-xs font-medium text-[#5F6C66] mb-1.5">成员</label>
               <select
                 value={member}
                 onChange={(e) => setMember(e.target.value)}
-                className="w-full min-h-[44px] px-2.5 py-2 rounded-xl border border-[#D5DBD2] focus:border-[#1F6E54] outline-none text-sm bg-white text-[#17201C]"
+                className="w-full min-h-[44px] px-2.5 py-2 rounded-xl border border-[#DCE2DA] focus:border-[#1B6B50] outline-none text-sm bg-white text-[#16211C]"
               >
                 {members.map((m) => (
                   <option key={m} value={m}>
@@ -303,22 +301,22 @@ export function LedgerEntrySheet({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#5D6963] mb-1.5">公/私账</label>
+              <label className="block text-xs font-medium text-[#5F6C66] mb-1.5">公/私账</label>
               <select
                 value={scope}
                 onChange={(e) => setScope(e.target.value as LedgerScope)}
-                className="w-full min-h-[44px] px-2.5 py-2 rounded-xl border border-[#D5DBD2] focus:border-[#1F6E54] outline-none text-sm bg-white text-[#17201C]"
+                className="w-full min-h-[44px] px-2.5 py-2 rounded-xl border border-[#DCE2DA] focus:border-[#1B6B50] outline-none text-sm bg-white text-[#16211C]"
               >
                 <option value="public">公账</option>
                 <option value="private">私账</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#5D6963] mb-1.5">账本</label>
+              <label className="block text-xs font-medium text-[#5F6C66] mb-1.5">账本</label>
               <select
                 value={ledger}
                 onChange={(e) => setLedger(e.target.value)}
-                className="w-full min-h-[44px] px-2.5 py-2 rounded-xl border border-[#D5DBD2] focus:border-[#1F6E54] outline-none text-sm bg-white text-[#17201C]"
+                className="w-full min-h-[44px] px-2.5 py-2 rounded-xl border border-[#DCE2DA] focus:border-[#1B6B50] outline-none text-sm bg-white text-[#16211C]"
               >
                 {ledgers.map((l) => (
                   <option key={l} value={l}>
@@ -329,9 +327,8 @@ export function LedgerEntrySheet({
             </div>
           </div>
 
-          {/* Note / Remark */}
           <div>
-            <label className="block text-xs font-medium text-[#5D6963] mb-1.5">
+            <label className="block text-xs font-medium text-[#5F6C66] mb-1.5">
               备注（可选，最多 300 字）
             </label>
             <textarea
@@ -340,17 +337,16 @@ export function LedgerEntrySheet({
               placeholder="比如：给爸妈带的草莓、表哥结婚随礼、物业费含车位..."
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-[#D5DBD2] focus:border-[#1F6E54] outline-none text-sm text-[#17201C] resize-none"
+              className="w-full px-3 py-2.5 rounded-xl border border-[#DCE2DA] focus:border-[#1B6B50] outline-none text-sm text-[#16211C] resize-none"
             />
           </div>
 
           {error && (
-            <p className="text-xs text-[#B42318] bg-[#FEF3F2] border border-[#FECDCA] rounded-lg px-3 py-2">
+            <p className="text-xs text-[#B42318] bg-[#FEF3F2] border border-[#FECDCA] rounded-xl px-3 py-2">
               {error}
             </p>
           )}
 
-          {/* Footer actions */}
           <div className="pt-2 pb-safe flex items-center gap-2.5">
             {editing && onDelete && (
               <button
@@ -360,7 +356,7 @@ export function LedgerEntrySheet({
                 className={`min-h-[46px] px-4 rounded-xl text-sm font-medium border flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   confirmDelete
                     ? 'bg-[#B42318] border-[#B42318] text-white'
-                    : 'bg-white border-[#E4E8E2] text-[#B42318] hover:bg-[#FEF3F2]'
+                    : 'bg-white border-[#E6EAE4] text-[#B42318] hover:bg-[#FEF3F2]'
                 }`}
               >
                 <Trash2 className="w-4 h-4" />
@@ -370,7 +366,7 @@ export function LedgerEntrySheet({
             <button
               type="submit"
               disabled={saving}
-              className="flex-1 min-h-[46px] px-5 rounded-xl bg-[#1F6E54] text-white text-sm font-semibold hover:bg-[#185742] active:scale-[0.98] transition-all disabled:opacity-60 cursor-pointer"
+              className="flex-1 min-h-[46px] px-5 rounded-xl bg-[#1B6B50] text-white text-sm font-semibold hover:bg-[#14533E] shadow-[0_8px_18px_-8px_rgba(27,107,80,0.65)] active:scale-[0.98] transition-all disabled:opacity-60 cursor-pointer"
             >
               {saving ? '保存中…' : editing ? '保存修改' : '记入账本'}
             </button>

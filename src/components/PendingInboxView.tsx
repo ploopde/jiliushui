@@ -1,11 +1,18 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  BellRing,
+  Building2,
   Camera,
   Check,
   CheckCheck,
+  ClipboardPaste,
   FileSpreadsheet,
-  Info,
-  MessageSquareText,
+  Mail,
+  MessageCircle,
+  RefreshCw,
+  ShieldCheck,
+  Smartphone,
+  Wallet,
   X,
 } from 'lucide-react';
 import {
@@ -22,6 +29,17 @@ import {
 } from '../constants';
 import { formatMoney, parseCsvBills, todayIso } from '../lib/format';
 import { parseNotificationsLocally } from '../lib/localParser';
+import {
+  AutoCapturePrefs,
+  AutoCaptureStatus,
+  getAutoCaptureStatus,
+  loadAutoCapturePrefs,
+  openAndroidNotificationSettings,
+  pullNativeCapturedEvents,
+  requestAndroidSmsPermission,
+  saveAutoCapturePrefs,
+} from '../lib/autoCaptureBridge';
+import { CategoryIcon } from './CategoryIcon';
 
 interface ParsedDraft {
   type: 'income' | 'expense';
@@ -43,6 +61,7 @@ interface PendingInboxViewProps {
   settings: HouseholdSettings;
   localMode?: boolean;
   onAddPendingItems: (items: ParsedDraft[]) => Promise<void>;
+  onDirectPostItems: (items: ParsedDraft[]) => Promise<void>;
   onConfirmItem: (item: PendingItemRecord, updates: Partial<PendingItemRecord>) => Promise<void>;
   onIgnoreItem: (item: PendingItemRecord) => Promise<void>;
   onBatchConfirmAll: () => Promise<void>;
@@ -53,21 +72,140 @@ export function PendingInboxView({
   settings,
   localMode = false,
   onAddPendingItems,
+  onDirectPostItems,
   onConfirmItem,
   onIgnoreItem,
   onBatchConfirmAll,
 }: PendingInboxViewProps) {
   const [text, setText] = useState('');
   const [parsing, setParsing] = useState(false);
+  const [syncingNative, setSyncingNative] = useState(false);
   const [parseError, setParseError] = useState('');
   const [parseHint, setParseHint] = useState('');
-  const [showGuide, setShowGuide] = useState(false);
   const [draftEdits, setDraftEdits] = useState<Record<string, Partial<PendingItemRecord>>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [batchBusy, setBatchBusy] = useState(false);
 
+  const [nativeStatus, setNativeStatus] = useState<AutoCaptureStatus>({
+    supported: false,
+    notificationListenerEnabled: false,
+    smsPermissionGranted: false,
+    queuedCount: 0,
+  });
+  const [prefs, setPrefs] = useState<AutoCapturePrefs>(() => loadAutoCapturePrefs());
+
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const csvInputRef = useRef<HTMLInputElement | null>(null);
+
+  const refreshNativeStatus = async () => {
+    const s = await getAutoCaptureStatus();
+    setNativeStatus(s);
+  };
+
+  useEffect(() => {
+    refreshNativeStatus();
+  }, []);
+
+  const updatePrefs = (patch: Partial<AutoCapturePrefs>) => {
+    setPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveAutoCapturePrefs(next);
+      return next;
+    });
+  };
+
+  const routeDrafts = async (drafts: ParsedDraft[], originLabel: string) => {
+    if (prefs.autoPostHighConfidence) {
+      const high = drafts.filter((d) => d.confidence >= 0.9);
+      const low = drafts.filter((d) => d.confidence < 0.9);
+      if (high.length > 0) await onDirectPostItems(high);
+      if (low.length > 0) await onAddPendingItems(low);
+      setParseHint(
+        `${originLabel}：已自动入账 ${high.length} 笔高置信账单${
+          low.length > 0 ? `，另有 ${low.length} 笔进入待核实队列` : ''
+        }。`
+      );
+    } else {
+      await onAddPendingItems(drafts);
+      setParseHint(`${originLabel}：已识别 ${drafts.length} 笔账单并加入待核实队列，请核对后入账。`);
+    }
+  };
+
+  const handleSyncNative = async () => {
+    setSyncingNative(true);
+    setParseError('');
+    setParseHint('');
+    try {
+      const events = await pullNativeCapturedEvents();
+      if (events.length === 0) {
+        setParseHint('后台暂未捕获到新的支付或银行动账通知。');
+        await refreshNativeStatus();
+        return;
+      }
+      const allowed = events.filter((e) => {
+        if (e.source === 'wechat' && !prefs.wechatEnabled) return false;
+        if (e.source === 'alipay' && !prefs.alipayEnabled) return false;
+        if (e.source === 'sms' && !prefs.smsEnabled) return false;
+        if (e.source === 'bank' && !prefs.bankEnabled) return false;
+        return true;
+      });
+      const collected: ParsedDraft[] = [];
+      for (const ev of allowed) {
+        const parsed = parseNotificationsLocally(
+          `${ev.title ? `${ev.title} ` : ''}${ev.text}`,
+          settings.members,
+          settings.ledgers[0] || '日常家庭账',
+          ev.source
+        );
+        collected.push(...parsed);
+      }
+      updatePrefs({ lastSyncedAt: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) });
+      await refreshNativeStatus();
+      if (collected.length === 0) {
+        setParseHint(`已读取 ${events.length} 条系统通知，但未提取到明确金额。`);
+        return;
+      }
+      await routeDrafts(collected, '自动监听同步');
+    } catch (err) {
+      setParseError(err instanceof Error ? err.message : '同步后台通知失败。');
+    } finally {
+      setSyncingNative(false);
+    }
+  };
+
+  const handleOpenNotifSettings = async () => {
+    const ok = await openAndroidNotificationSettings();
+    if (!ok) {
+      setParseHint('请在已安装的安卓版「家流水」APK 中点击此按钮，即可一键跳转系统“通知使用权”设置。');
+    }
+  };
+
+  const handleRequestSms = async () => {
+    const granted = await requestAndroidSmsPermission();
+    await refreshNativeStatus();
+    if (granted) {
+      setParseHint('短信读取权限已开启，后续收到各银行动账短信将自动提取。');
+    } else if (!nativeStatus.supported) {
+      setParseHint('请在安卓版「家流水」安装包中授权短信权限。');
+    } else {
+      setParseError('未获得短信权限，你仍可通过“通知使用权”监听短信提醒。');
+    }
+  };
+
+  const handleClipboardPaste = async () => {
+    setParseError('');
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (!clip || !clip.trim()) {
+        setParseHint('剪贴板里暂时没有文字，请先复制一条微信、支付宝或银行短信。');
+        return;
+      }
+      setText(clip.trim());
+      await runParse({ text: clip.trim() });
+    } catch {
+      setParseError('当前环境不允许直接读取剪贴板，请在下方输入框长按粘贴。');
+    }
+  };
 
   const getField = <K extends keyof PendingItemRecord>(
     item: PendingItemRecord,
@@ -91,7 +229,7 @@ export function PendingInboxView({
     }));
   };
 
-  const runServerParse = async (payload: {
+  const runParse = async (payload: {
     text?: string;
     imageBase64?: string;
     imageMimeType?: string;
@@ -102,7 +240,7 @@ export function PendingInboxView({
     try {
       if (localMode) {
         if (payload.imageBase64 && !payload.text) {
-          setParseError('本机离线版暂不支持拍照识图，请复制通知文字粘贴，或使用“导入账单 CSV”。');
+          setParseError('本机离线版暂不支持拍照识图，请复制动账文字粘贴或使用“导入账单 CSV”。');
           return;
         }
         const drafts = parseNotificationsLocally(
@@ -111,12 +249,11 @@ export function PendingInboxView({
           settings.ledgers[0] || '日常家庭账'
         );
         if (drafts.length === 0) {
-          setParseHint('未识别到明确的收入或支出记录，请确认文字中包含金额（如 128.50元）和交易信息。');
+          setParseHint('未识别到明确的收入或支出记录，请确认文字中包含金额（如 128.50元）。');
           return;
         }
-        await onAddPendingItems(drafts);
+        await routeDrafts(drafts, '动账识别');
         setText('');
-        setParseHint(`已通过本地规则识别 ${drafts.length} 笔账单并加入待核实队列，请核对后点击“确认入账”。`);
         return;
       }
 
@@ -130,9 +267,7 @@ export function PendingInboxView({
         }),
       });
       const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.error || '解析失败，请检查内容后重试。');
-      }
+      if (!resp.ok) throw new Error(data.error || '解析失败，请稍后重试。');
       const parsed: Array<Record<string, unknown>> = Array.isArray(data.items) ? data.items : [];
       if (parsed.length === 0) {
         setParseHint('未识别到明确的收入或支出记录，请确认内容中包含金额和交易事项。');
@@ -147,14 +282,13 @@ export function PendingInboxView({
         source: (row.source as Exclude<EntrySource, 'recurring'>) || 'sms',
         note: String(row.note || ''),
         rawText: String(row.rawText || ''),
-        confidence: Number(row.confidence ?? 0.85),
+        confidence: Number(row.confidence ?? 0.88),
         member: String(row.member || settings.members[0] || '公账'),
         scope: 'public',
         ledger: settings.ledgers[0] || '日常家庭账',
       }));
-      await onAddPendingItems(drafts);
+      await routeDrafts(drafts, '智能识别');
       setText('');
-      setParseHint(`已识别 ${drafts.length} 笔账单并加入下方待核实队列，请核对后点击“确认入账”。`);
     } catch (err) {
       setParseError(err instanceof Error ? err.message : '智能解析失败，请稍后重试。');
     } finally {
@@ -165,10 +299,10 @@ export function PendingInboxView({
   const handleTextSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim()) {
-      setParseError('请先粘贴微信、支付宝、短信或银行通知内容。');
+      setParseError('请先粘贴微信、支付宝、短信或银行动账明细。');
       return;
     }
-    await runServerParse({ text: text.trim() });
+    await runParse({ text: text.trim() });
   };
 
   const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -187,10 +321,7 @@ export function PendingInboxView({
         setParseError('无法读取所选图片，请重新选择。');
         return;
       }
-      await runServerParse({
-        imageBase64: base64,
-        imageMimeType: file.type || 'image/jpeg',
-      });
+      await runParse({ imageBase64: base64, imageMimeType: file.type || 'image/jpeg' });
     };
     reader.readAsDataURL(file);
   };
@@ -209,13 +340,10 @@ export function PendingInboxView({
         settings.ledgers[0] || '日常家庭账'
       );
       if (parsed.length === 0) {
-        setParseHint('未在 CSV 中解析到有效的收支行，请确保包含日期、金额和事项列。');
+        setParseHint('未在 CSV 中解析到有效收支行，请确认包含日期、金额和事项列。');
         return;
       }
-      const drafts: ParsedDraft[] = parsed.slice(0, 30).map((p) => ({
-        ...p,
-        source: 'csv',
-      }));
+      const drafts: ParsedDraft[] = parsed.slice(0, 40).map((p) => ({ ...p, source: 'csv' }));
       await onAddPendingItems(drafts);
       setParseHint(`已从账单 CSV 导入 ${drafts.length} 笔待核实记录，请逐条核对。`);
     } catch {
@@ -270,59 +398,168 @@ export function PendingInboxView({
     }
   };
 
+  const channels = [
+    {
+      key: 'wechatEnabled' as const,
+      title: '微信支付',
+      desc: '消费、零钱通、转账、收款提醒',
+      icon: MessageCircle,
+      iconBg: 'bg-[#E6F6EC] text-[#07A355]',
+      ready: nativeStatus.notificationListenerEnabled,
+      actionLabel: nativeStatus.notificationListenerEnabled ? '已授权' : '去开启通知权限',
+      onAction: handleOpenNotifSettings,
+    },
+    {
+      key: 'alipayEnabled' as const,
+      title: '支付宝',
+      desc: '付款、花呗扣款、余额宝与收钱提醒',
+      icon: Wallet,
+      iconBg: 'bg-[#E8F2FE] text-[#1677FF]',
+      ready: nativeStatus.notificationListenerEnabled,
+      actionLabel: nativeStatus.notificationListenerEnabled ? '已授权' : '去开启通知权限',
+      onAction: handleOpenNotifSettings,
+    },
+    {
+      key: 'smsEnabled' as const,
+      title: '银行短信通知',
+      desc: '工资入账、房贷扣款、刷卡动账短信',
+      icon: Mail,
+      iconBg: 'bg-[#FEF6EC] text-[#B45309]',
+      ready: nativeStatus.smsPermissionGranted || nativeStatus.notificationListenerEnabled,
+      actionLabel: nativeStatus.smsPermissionGranted ? '已授权' : '开启短信权限',
+      onAction: handleRequestSms,
+    },
+    {
+      key: 'bankEnabled' as const,
+      title: '各银行 App 动账',
+      desc: '工/建/农/中/招/交/邮储等推送通知',
+      icon: Building2,
+      iconBg: 'bg-[#F0EEFE] text-[#5B21B6]',
+      ready: nativeStatus.notificationListenerEnabled,
+      actionLabel: nativeStatus.notificationListenerEnabled ? '已授权' : '去开启通知权限',
+      onAction: handleOpenNotifSettings,
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      {/* Capture / Import Card */}
-      <section className="bg-white border border-[#E4E8E2] rounded-2xl p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
-          <div>
-            <h2 className="text-base font-semibold text-[#17201C]">
-              自动捕获账单解析
+      {/* Flagship 4-Channel Auto-Capture Hero Panel */}
+      <section className="hero-ledger-surface rounded-3xl p-5 sm:p-6 text-white">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-xl">
+            <h2 className="text-lg sm:text-xl font-bold tracking-tight flex items-center gap-2">
+              <BellRing className="w-5 h-5" />
+              全渠道自动记账中心
             </h2>
-            <p className="text-xs text-[#5D6963] mt-1 leading-relaxed">
-              粘贴微信、支付宝、短信或银行动账通知，或上传小票截图与账单 CSV。解析结果会先进入待核实列表，经你确认后才计入正式流水。
+            <p className="text-xs sm:text-sm text-white/80 mt-1.5 leading-relaxed">
+              {nativeStatus.supported
+                ? '已检测到安卓安装包原生监听引擎：授权一次后，微信支付、支付宝、银行短信和各银行 App 动账消息将在后台自动提取。'
+                : '安卓安装包（APK）已内置原生后台监听引擎；在网页预览模式下，你可直接用剪贴板一键识别、粘贴多条动账明细或导入账单 CSV。'}
             </p>
           </div>
           <button
             type="button"
-            onClick={() => setShowGuide((v) => !v)}
-            className="min-h-[38px] px-3 rounded-lg border border-[#E4E8E2] text-xs font-medium text-[#3E4944] hover:bg-[#F7F8F6] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            disabled={syncingNative}
+            onClick={handleSyncNative}
+            className="min-h-[42px] px-4 rounded-xl bg-white text-[#1B6B50] text-xs sm:text-sm font-semibold hover:bg-white/95 flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-70"
           >
-            <Info className="w-3.5 h-3.5 text-[#1F6E54]" />
-            手机自动联动说明
+            <RefreshCw className={`w-4 h-4 ${syncingNative ? 'animate-spin' : ''}`} />
+            {syncingNative
+              ? '正在同步…'
+              : `立即同步后台通知${nativeStatus.queuedCount > 0 ? ` (${nativeStatus.queuedCount})` : ''}`}
           </button>
         </div>
 
-        {showGuide && (
-          <div className="mb-4 p-4 rounded-xl bg-[#F7F8F6] border border-[#E4E8E2] text-xs text-[#3E4944] space-y-2 leading-relaxed">
-            <p className="font-semibold text-[#17201C]">如何把手机上的动账通知更省事地同步进来？</p>
-            <p>
-              网页版受浏览器安全限制，无法在后台静默读取其他 App 的通知；当前最稳妥的方式是：
-            </p>
-            <p>
-              1. <strong>直接粘贴或截图</strong>：收到微信、支付宝或银行短信后复制文本（可一次粘贴多条）或截小票图上传，系统会自动提取金额、日期、类别和事项。
-            </p>
-            <p>
-              2. <strong>账单 CSV 批量导入</strong>：在微信/支付宝导出月度 CSV 账单后一键导入待核实队列。
-            </p>
-            <p>
-              3. <strong>手机快捷方式</strong>：在 iPhone 可配合“快捷指令”抓取短信/截图，在安卓端未来打包为独立手机 App 时可接入系统通知监听权限实现自动推送到待核实队列。
+        <div className="mt-4 pt-3.5 border-t border-white/15 flex flex-wrap items-center justify-between gap-3 text-xs text-white/85">
+          <span className="inline-flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4 shrink-0" />
+            自动过滤验证码与广告 · 原始记录仅存本机，不上传第三方
+          </span>
+          <button
+            type="button"
+            onClick={() => updatePrefs({ autoPostHighConfidence: !prefs.autoPostHighConfidence })}
+            className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/22 text-white font-medium transition-colors whitespace-nowrap cursor-pointer"
+          >
+            {prefs.autoPostHighConfidence ? '高置信自动入账：已开启' : '入账方式：先待核实（推荐）'}
+          </button>
+        </div>
+      </section>
+
+      {/* 4 Channel Cards */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        {channels.map((ch) => {
+          const Icon = ch.icon;
+          const enabled = prefs[ch.key];
+          return (
+            <div key={ch.key} className="card-elevated rounded-2xl p-4 flex flex-col justify-between gap-3">
+              <div className="flex items-start justify-between gap-2">
+                <span className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${ch.iconBg}`}>
+                  <Icon className="w-5 h-5" />
+                </span>
+                <button
+                  type="button"
+                  onClick={() => updatePrefs({ [ch.key]: !enabled })}
+                  className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                    enabled ? 'bg-[#E9F4EE] text-[#1B6B50]' : 'bg-[#F1F3EF] text-[#5F6C66]'
+                  }`}
+                >
+                  {enabled ? '监听开' : '已暂停'}
+                </button>
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-[#16211C]">{ch.title}</h3>
+                <p className="text-xs text-[#5F6C66] mt-0.5 leading-relaxed">{ch.desc}</p>
+              </div>
+              <button
+                type="button"
+                onClick={ch.onAction}
+                className={`w-full min-h-[36px] rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                  ch.ready
+                    ? 'bg-[#E9F4EE] border-[#CBE5D8] text-[#1B6B50]'
+                    : 'bg-[#FAFBF9] border-[#E6EAE4] text-[#33403A] hover:bg-[#F1F4F0]'
+                }`}
+              >
+                {nativeStatus.supported ? ch.actionLabel : '安装包内可自动开启'}
+              </button>
+            </div>
+          );
+        })}
+      </section>
+
+      {/* Quick Clipboard / Bank Statement / CSV Input Card */}
+      <section className="card-elevated rounded-2xl p-5 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-[#16211C]">
+              动账明细与快速提取
+            </h2>
+            <p className="text-xs text-[#5F6C66] mt-0.5">
+              支持一次粘贴多条微信支付、支付宝、工/建/招/农/中行等短信或账单明细，自动拆解金额、日期、来源与分类
             </p>
           </div>
-        )}
+          <button
+            type="button"
+            onClick={handleClipboardPaste}
+            disabled={parsing}
+            className="min-h-[40px] px-4 rounded-xl bg-[#E9F4EE] text-[#1B6B50] text-xs font-semibold hover:bg-[#D8EDE1] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <ClipboardPaste className="w-4 h-4" />
+            一键读取剪贴板
+          </button>
+        </div>
 
         <form onSubmit={handleTextSubmit} className="space-y-3">
           <textarea
             rows={4}
             maxLength={6000}
-            placeholder="粘贴一条或多条通知，例如：&#10;【微信支付】你在永辉超市消费 136.80 元，零钱通扣款，2026-12-28 17:42。&#10;【招商银行】您尾号8826账户12月25日入账工资15800.00元。"
+            placeholder="把银行动账短信、微信支付/支付宝账单文字粘贴到这里（可一次粘贴多行）：&#10;【招商银行】您尾号8826储蓄卡12月25日入账工资人民币15800.00元，活期余额32450.18元。&#10;【微信支付】你在永辉超市消费 136.80 元，零钱通扣款。"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            className="w-full px-3.5 py-3 rounded-xl border border-[#D5DBD2] focus:border-[#1F6E54] outline-none text-sm text-[#17201C] resize-y"
+            className="w-full px-3.5 py-3 rounded-2xl border border-[#DCE2DA] focus:border-[#1B6B50] outline-none text-sm text-[#16211C] bg-[#FAFBF9] resize-y"
           />
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-[#5D6963]">填入示例通知：</span>
+            <span className="text-xs text-[#5F6C66]">快捷测试样例：</span>
             {SAMPLE_NOTIFICATIONS.map((s) => (
               <button
                 key={s.label}
@@ -331,7 +568,7 @@ export function PendingInboxView({
                   setText(s.text);
                   setParseError('');
                 }}
-                className="px-2.5 py-1.5 rounded-lg bg-[#F1F3EF] hover:bg-[#E4E8E2] text-xs text-[#3E4944] transition-colors whitespace-nowrap cursor-pointer"
+                className="px-2.5 py-1.5 rounded-lg bg-[#EFF2ED] hover:bg-[#E2E7E0] text-xs text-[#33403A] transition-colors whitespace-nowrap cursor-pointer"
               >
                 {s.label}
               </button>
@@ -342,10 +579,10 @@ export function PendingInboxView({
             <button
               type="submit"
               disabled={parsing}
-              className="min-h-[44px] px-5 rounded-xl bg-[#1F6E54] text-white text-sm font-medium hover:bg-[#185742] transition-colors flex items-center gap-2 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] px-5 rounded-xl bg-[#1B6B50] text-white text-sm font-semibold hover:bg-[#14533E] shadow-[0_8px_18px_-10px_rgba(27,107,80,0.6)] transition-all flex items-center gap-2 disabled:opacity-60 cursor-pointer whitespace-nowrap"
             >
-              <MessageSquareText className="w-4 h-4" />
-              {parsing ? '正在智能识别…' : '解析文本通知'}
+              <Smartphone className="w-4 h-4" />
+              {parsing ? '正在提取…' : '自动提取账单'}
             </button>
 
             <input
@@ -359,9 +596,9 @@ export function PendingInboxView({
               type="button"
               disabled={parsing}
               onClick={() => imageInputRef.current?.click()}
-              className="min-h-[44px] px-4 rounded-xl bg-white border border-[#D5DBD2] text-[#17201C] text-sm font-medium hover:bg-[#F7F8F6] transition-colors flex items-center gap-2 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] px-4 rounded-xl bg-white border border-[#DCE2DA] text-[#16211C] text-sm font-medium hover:bg-[#F7F8F6] transition-colors flex items-center gap-2 disabled:opacity-60 cursor-pointer whitespace-nowrap"
             >
-              <Camera className="w-4 h-4 text-[#1F6E54]" />
+              <Camera className="w-4 h-4 text-[#1B6B50]" />
               识别小票/截图
             </button>
 
@@ -376,33 +613,33 @@ export function PendingInboxView({
               type="button"
               disabled={parsing}
               onClick={() => csvInputRef.current?.click()}
-              className="min-h-[44px] px-4 rounded-xl bg-white border border-[#D5DBD2] text-[#17201C] text-sm font-medium hover:bg-[#F7F8F6] transition-colors flex items-center gap-2 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] px-4 rounded-xl bg-white border border-[#DCE2DA] text-[#16211C] text-sm font-medium hover:bg-[#F7F8F6] transition-colors flex items-center gap-2 disabled:opacity-60 cursor-pointer whitespace-nowrap"
             >
-              <FileSpreadsheet className="w-4 h-4 text-[#1F6E54]" />
-              导入账单 CSV
+              <FileSpreadsheet className="w-4 h-4 text-[#1B6B50]" />
+              导入微信/支付宝 CSV
             </button>
           </div>
         </form>
 
         {parseError && (
-          <p className="mt-3 text-xs text-[#B42318] bg-[#FEF3F2] border border-[#FECDCA] rounded-lg px-3 py-2">
+          <p className="text-xs text-[#B42318] bg-[#FEF3F2] border border-[#FECDCA] rounded-xl px-3.5 py-2.5">
             {parseError}
           </p>
         )}
         {parseHint && (
-          <p className="mt-3 text-xs text-[#1F6E54] bg-[#EAF3EF] border border-[#CBE0D6] rounded-lg px-3 py-2">
+          <p className="text-xs text-[#1B6B50] bg-[#E9F4EE] border border-[#CBE5D8] rounded-xl px-3.5 py-2.5">
             {parseHint}
           </p>
         )}
       </section>
 
-      {/* Pending verification queue */}
-      <section className="space-y-3">
+      {/* Pending Verification Queue */}
+      <section className="space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-baseline gap-2">
-            <h2 className="text-base font-semibold text-[#17201C]">待核实队列</h2>
-            <span className="text-xs text-[#5D6963] tabular-nums">
-              {pendingItems.length} 笔待确认
+            <h2 className="text-base font-semibold text-[#16211C]">待核实队列</h2>
+            <span className="text-xs text-[#5F6C66] tabular-nums">
+              {pendingItems.length} 笔待确认{prefs.lastSyncedAt ? ` · 上次同步 ${prefs.lastSyncedAt}` : ''}
             </span>
           </div>
           {pendingItems.length > 1 && (
@@ -410,7 +647,7 @@ export function PendingInboxView({
               type="button"
               disabled={batchBusy}
               onClick={handleBatchConfirm}
-              className="min-h-[38px] px-3.5 rounded-lg bg-[#EAF3EF] text-[#1F6E54] text-xs font-semibold hover:bg-[#DCECE5] flex items-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              className="min-h-[38px] px-4 rounded-xl bg-[#E9F4EE] text-[#1B6B50] text-xs font-semibold hover:bg-[#D8EDE1] flex items-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer whitespace-nowrap"
             >
               <CheckCheck className="w-4 h-4" />
               {batchBusy ? '处理中…' : `全部确认入账（${pendingItems.length}）`}
@@ -419,10 +656,10 @@ export function PendingInboxView({
         </div>
 
         {pendingItems.length === 0 ? (
-          <div className="bg-white border border-[#E4E8E2] rounded-2xl p-8 text-center">
-            <p className="text-sm font-medium text-[#17201C]">目前没有待核实的账单</p>
-            <p className="text-xs text-[#5D6963] mt-1">
-              在上方粘贴微信、支付宝、银行短信或点击示例通知试试智能解析。
+          <div className="card-elevated rounded-2xl p-8 text-center">
+            <p className="text-sm font-medium text-[#16211C]">当前没有待核实的账单</p>
+            <p className="text-xs text-[#5F6C66] mt-1">
+              收到微信支付、支付宝或银行短信后会自动出现在这里，也可以点击上方“快捷测试样例”立即体验。
             </p>
           </div>
         ) : (
@@ -440,25 +677,20 @@ export function PendingInboxView({
               const isBusy = busyId === item.id;
 
               return (
-                <div
-                  key={item.id}
-                  className="bg-white border border-[#E4E8E2] rounded-2xl p-4 space-y-3"
-                >
+                <div key={item.id} className="card-elevated rounded-2xl p-4 space-y-3">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="text-xs text-[#5D6963] flex flex-wrap items-center gap-1.5">
-                      <span className="font-medium text-[#3E4944]">
-                        {SOURCE_LABELS[item.source] || item.source}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span className="tabular-nums">
-                        置信度 {Math.round(item.confidence * 100)}%
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span className="text-[#B45309] font-medium">请核实</span>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <CategoryIcon category={category} size="md" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#16211C] truncate">{title}</p>
+                        <p className="text-xs text-[#5F6C66] mt-0.5 tabular-nums">
+                          {SOURCE_LABELS[item.source] || item.source} · 置信 {Math.round(item.confidence * 100)}% · 待核实
+                        </p>
+                      </div>
                     </div>
                     <span
-                      className={`text-base font-bold tabular-nums whitespace-nowrap ${
-                        type === 'income' ? 'text-[#1F6E54]' : 'text-[#17201C]'
+                      className={`text-base font-bold tabular-nums whitespace-nowrap shrink-0 ${
+                        type === 'income' ? 'text-[#1B6B50]' : 'text-[#16211C]'
                       }`}
                     >
                       {type === 'income' ? '+' : '-'}
@@ -467,7 +699,7 @@ export function PendingInboxView({
                   </div>
 
                   {item.rawText && (
-                    <p className="text-xs text-[#5D6963] bg-[#F7F8F6] rounded-lg px-3 py-2 leading-relaxed break-words">
+                    <p className="text-xs text-[#5F6C66] bg-[#F5F7F4] rounded-xl px-3 py-2 leading-relaxed break-words">
                       原文：{item.rawText}
                     </p>
                   )}
@@ -480,7 +712,7 @@ export function PendingInboxView({
                         setField(item.id, 'type', next);
                         setField(item.id, 'category', next === 'income' ? '工资薪金' : '买菜做饭');
                       }}
-                      className="min-h-[38px] px-2 rounded-lg border border-[#E4E8E2] text-xs bg-white text-[#17201C]"
+                      className="min-h-[38px] px-2 rounded-lg border border-[#E6EAE4] text-xs bg-white text-[#16211C]"
                     >
                       <option value="expense">支出</option>
                       <option value="income">收入</option>
@@ -491,13 +723,13 @@ export function PendingInboxView({
                       min="0.01"
                       value={amount}
                       onChange={(e) => setField(item.id, 'amount', Number(e.target.value))}
-                      className="min-h-[38px] px-2.5 rounded-lg border border-[#E4E8E2] text-xs tabular-nums text-[#17201C]"
+                      className="min-h-[38px] px-2.5 rounded-lg border border-[#E6EAE4] text-xs tabular-nums text-[#16211C]"
                     />
                     <input
                       type="date"
                       value={date}
                       onChange={(e) => setField(item.id, 'date', e.target.value)}
-                      className="col-span-2 sm:col-span-1 min-h-[38px] px-2.5 rounded-lg border border-[#E4E8E2] text-xs tabular-nums text-[#17201C]"
+                      className="col-span-2 sm:col-span-1 min-h-[38px] px-2.5 rounded-lg border border-[#E6EAE4] text-xs tabular-nums text-[#16211C]"
                     />
                   </div>
 
@@ -508,12 +740,12 @@ export function PendingInboxView({
                       value={title}
                       onChange={(e) => setField(item.id, 'title', e.target.value)}
                       placeholder="事项名称"
-                      className="min-h-[38px] px-2.5 rounded-lg border border-[#E4E8E2] text-xs text-[#17201C]"
+                      className="min-h-[38px] px-2.5 rounded-lg border border-[#E6EAE4] text-xs text-[#16211C]"
                     />
                     <select
                       value={category}
                       onChange={(e) => setField(item.id, 'category', e.target.value)}
-                      className="min-h-[38px] px-2 rounded-lg border border-[#E4E8E2] text-xs bg-white text-[#17201C]"
+                      className="min-h-[38px] px-2 rounded-lg border border-[#E6EAE4] text-xs bg-white text-[#16211C]"
                     >
                       {catOptions.map((c) => (
                         <option key={c} value={c}>
@@ -527,7 +759,7 @@ export function PendingInboxView({
                     <select
                       value={member}
                       onChange={(e) => setField(item.id, 'member', e.target.value)}
-                      className="min-h-[38px] px-2 rounded-lg border border-[#E4E8E2] text-xs bg-white text-[#17201C]"
+                      className="min-h-[38px] px-2 rounded-lg border border-[#E6EAE4] text-xs bg-white text-[#16211C]"
                     >
                       {settings.members.map((m) => (
                         <option key={m} value={m}>
@@ -538,7 +770,7 @@ export function PendingInboxView({
                     <select
                       value={scope}
                       onChange={(e) => setField(item.id, 'scope', e.target.value as LedgerScope)}
-                      className="min-h-[38px] px-2 rounded-lg border border-[#E4E8E2] text-xs bg-white text-[#17201C]"
+                      className="min-h-[38px] px-2 rounded-lg border border-[#E6EAE4] text-xs bg-white text-[#16211C]"
                     >
                       <option value="public">公账</option>
                       <option value="private">私账</option>
@@ -551,7 +783,7 @@ export function PendingInboxView({
                     value={note}
                     onChange={(e) => setField(item.id, 'note', e.target.value)}
                     placeholder="核实备注（可选）"
-                    className="w-full min-h-[38px] px-2.5 rounded-lg border border-[#E4E8E2] text-xs text-[#17201C]"
+                    className="w-full min-h-[38px] px-2.5 rounded-lg border border-[#E6EAE4] text-xs text-[#16211C]"
                   />
 
                   <div className="flex items-center gap-2 pt-1">
@@ -559,7 +791,7 @@ export function PendingInboxView({
                       type="button"
                       disabled={isBusy}
                       onClick={() => handleIgnore(item)}
-                      className="min-h-[40px] px-3.5 rounded-xl border border-[#E4E8E2] text-xs font-medium text-[#5D6963] hover:bg-[#F7F8F6] flex items-center gap-1 transition-colors cursor-pointer"
+                      className="min-h-[40px] px-3.5 rounded-xl border border-[#E6EAE4] text-xs font-medium text-[#5F6C66] hover:bg-[#F5F7F4] flex items-center gap-1 transition-colors cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                       忽略
@@ -568,7 +800,7 @@ export function PendingInboxView({
                       type="button"
                       disabled={isBusy}
                       onClick={() => handleConfirm(item)}
-                      className="flex-1 min-h-[40px] px-4 rounded-xl bg-[#1F6E54] text-white text-xs font-semibold hover:bg-[#185742] flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer"
+                      className="flex-1 min-h-[40px] px-4 rounded-xl bg-[#1B6B50] text-white text-xs font-semibold hover:bg-[#14533E] flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer"
                     >
                       <Check className="w-4 h-4" />
                       {isBusy ? '入账中…' : '确认入账'}

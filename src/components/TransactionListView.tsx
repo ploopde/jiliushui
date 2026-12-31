@@ -1,12 +1,15 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  BellRing,
   ChevronLeft,
   ChevronRight,
   Download,
+  PieChart,
   Plus,
   Repeat,
   Search,
+  Zap,
 } from 'lucide-react';
 import {
   EntryType,
@@ -16,17 +19,19 @@ import {
 } from '../types';
 import { EMPTY_IMAGE_URL, EXPENSE_CATEGORIES, INCOME_CATEGORIES, SOURCE_LABELS } from '../constants';
 import { exportTransactionsToCsv, formatMoney, formatShortDate } from '../lib/format';
+import { CategoryIcon, getCategoryColor } from './CategoryIcon';
 
 interface TransactionListViewProps {
   transactions: TransactionRecord[];
   recurring: RecurringBillRecord[];
   pendingCount: number;
   settings: HouseholdSettings;
-  selectedMonth: string; // YYYY-MM
+  selectedMonth: string;
   onChangeMonth: (nextMonth: string) => void;
   onAddNew: () => void;
   onEdit: (tx: TransactionRecord) => void;
   onOpenPending: () => void;
+  onOpenAnalytics: () => void;
   onPostRecurring: (bill: RecurringBillRecord) => Promise<void>;
   onSeedDemo: () => Promise<void>;
 }
@@ -47,6 +52,7 @@ export function TransactionListView({
   onAddNew,
   onEdit,
   onOpenPending,
+  onOpenAnalytics,
   onPostRecurring,
   onSeedDemo,
 }: TransactionListViewProps) {
@@ -60,22 +66,31 @@ export function TransactionListView({
 
   const [yearNum, monthNum] = selectedMonth.split('-').map(Number);
 
-  const monthTransactions = useMemo(() => {
-    return transactions.filter((t) => t.date.startsWith(selectedMonth));
-  }, [transactions, selectedMonth]);
+  const monthTransactions = useMemo(
+    () => transactions.filter((t) => t.date.startsWith(selectedMonth)),
+    [transactions, selectedMonth]
+  );
 
   const monthTotals = useMemo(() => {
     let income = 0;
     let expense = 0;
+    const catMap = new Map<string, number>();
     for (const t of monthTransactions) {
       if (t.type === 'income') income += t.amount;
-      else expense += t.amount;
+      else {
+        expense += t.amount;
+        catMap.set(t.category, (catMap.get(t.category) || 0) + t.amount);
+      }
     }
-    return {
-      income,
-      expense,
-      net: income - expense,
-    };
+    const topCats = Array.from(catMap.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([name, value]) => ({
+        name,
+        value,
+        percent: expense > 0 ? Math.round((value / expense) * 100) : 0,
+      }));
+    return { income, expense, net: income - expense, topCats };
   }, [monthTransactions]);
 
   const filtered = useMemo(() => {
@@ -110,7 +125,6 @@ export function TransactionListView({
   const budgetRatio =
     settings.monthlyBudget > 0 ? Math.min(100, (monthTotals.expense / settings.monthlyBudget) * 100) : 0;
   const overBudget = settings.monthlyBudget > 0 && monthTotals.expense > settings.monthlyBudget;
-
   const dueRecurring = useMemo(
     () => recurring.filter((r) => r.active && r.lastPostedMonth !== selectedMonth),
     [recurring, selectedMonth]
@@ -142,103 +156,91 @@ export function TransactionListView({
 
   return (
     <div className="space-y-5">
-      {/* Pending auto-capture verification alert */}
-      {pendingCount > 0 && (
-        <button
-          type="button"
-          onClick={onOpenPending}
-          className="w-full text-left bg-[#FEF6EC] border border-[#F4DFC0] rounded-2xl px-4 sm:px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-[#FCEFD9] transition-colors cursor-pointer"
-        >
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-[#92400E]">
-              有 {pendingCount} 笔自动捕获账单待你核实
-            </p>
-            <p className="text-xs text-[#92400E]/80 mt-0.5 truncate">
-              核对金额、类别和备注后再正式计入家庭流水
-            </p>
-          </div>
-          <span className="flex items-center gap-1 text-xs font-semibold text-[#92400E] whitespace-nowrap shrink-0">
-            去核实 <ArrowRight className="w-4 h-4" />
-          </span>
-        </button>
-      )}
-
-      {/* Main 2-column desktop split */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Main Column */}
         <div className="lg:col-span-8 space-y-5 min-w-0">
-          {/* Month summary card */}
-          <section className="bg-white border border-[#E4E8E2] rounded-2xl p-5">
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <div className="flex items-center gap-1">
+          {/* Elevated Hero Emerald Balance Card */}
+          <section className="hero-ledger-surface relative rounded-3xl p-5 sm:p-6 text-white overflow-hidden">
+            {/* Subtle decorative ledger wave */}
+            <svg
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-10 -top-12 w-64 h-64 opacity-[0.12]"
+              viewBox="0 0 200 200"
+              fill="none"
+            >
+              <circle cx="110" cy="90" r="78" stroke="white" strokeWidth="1.5" />
+              <circle cx="110" cy="90" r="54" stroke="white" strokeWidth="1.5" />
+              <circle cx="110" cy="90" r="30" stroke="white" strokeWidth="1.5" />
+            </svg>
+
+            <div className="relative flex items-center justify-between gap-3">
+              <div className="flex items-center gap-1 bg-white/12 rounded-xl p-0.5">
                 <button
                   type="button"
                   onClick={() => onChangeMonth(shiftMonth(selectedMonth, -1))}
                   aria-label="上个月"
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg hover:bg-[#F1F3EF] text-[#3E4944] transition-colors cursor-pointer"
+                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg hover:bg-white/15 transition-colors cursor-pointer"
                 >
-                  <ChevronLeft className="w-5 h-5" />
+                  <ChevronLeft className="w-4 h-4" />
                 </button>
-                <h2 className="text-lg font-bold text-[#17201C] tabular-nums px-1 whitespace-nowrap">
+                <span className="px-2 text-sm font-semibold tabular-nums whitespace-nowrap">
                   {yearNum}年{monthNum}月
-                </h2>
+                </span>
                 <button
                   type="button"
                   onClick={() => onChangeMonth(shiftMonth(selectedMonth, 1))}
                   aria-label="下个月"
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg hover:bg-[#F1F3EF] text-[#3E4944] transition-colors cursor-pointer"
+                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg hover:bg-white/15 transition-colors cursor-pointer"
                 >
-                  <ChevronRight className="w-5 h-5" />
+                  <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
-              <span className="text-xs text-[#5D6963] whitespace-nowrap tabular-nums">
-                共 {monthTransactions.length} 笔
+              <span className="text-xs text-white/80 tabular-nums whitespace-nowrap">
+                {settings.householdName} · {monthTransactions.length} 笔
               </span>
             </div>
 
-            <div className="grid grid-cols-3 gap-3 sm:gap-5 pt-2 border-t border-[#EFF2ED]">
+            <div className="relative mt-5">
+              <p className="text-xs text-white/75">本月结余</p>
+              <p className="mt-1 text-3xl sm:text-4xl font-bold tracking-tight tabular-nums">
+                {formatMoney(monthTotals.net, settings.hideAmounts)}
+              </p>
+            </div>
+
+            <div className="relative mt-5 pt-4 border-t border-white/15 grid grid-cols-2 gap-4">
               <div>
-                <p className="text-xs text-[#5D6963]">本月收入</p>
-                <p className="mt-1 text-lg sm:text-2xl font-bold tabular-nums text-[#1F6E54] truncate">
+                <p className="text-xs text-white/75">本月收入</p>
+                <p className="mt-1 text-lg sm:text-xl font-semibold tabular-nums truncate">
                   {formatMoney(monthTotals.income, settings.hideAmounts)}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-[#5D6963]">本月支出</p>
-                <p className="mt-1 text-lg sm:text-2xl font-bold tabular-nums text-[#17201C] truncate">
+                <p className="text-xs text-white/75">本月支出</p>
+                <p className="mt-1 text-lg sm:text-xl font-semibold tabular-nums truncate">
                   {formatMoney(monthTotals.expense, settings.hideAmounts)}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-[#5D6963]">本月结余</p>
-                <p
-                  className={`mt-1 text-lg sm:text-2xl font-bold tabular-nums truncate ${
-                    monthTotals.net >= 0 ? 'text-[#1F6E54]' : 'text-[#B42318]'
-                  }`}
-                >
-                  {formatMoney(monthTotals.net, settings.hideAmounts)}
                 </p>
               </div>
             </div>
 
             {settings.monthlyBudget > 0 && (
-              <div className="mt-4 pt-3 border-t border-[#EFF2ED]">
-                <div className="flex items-center justify-between text-xs text-[#5D6963] mb-1.5">
+              <div className="relative mt-4 pt-3 border-t border-white/12">
+                <div className="flex items-center justify-between text-xs text-white/80 mb-1.5">
                   <span>
-                    月度支出预算{' '}
-                    <span className="tabular-nums text-[#17201C] font-medium">
+                    月度预算{' '}
+                    <span className="tabular-nums font-medium text-white">
                       {formatMoney(settings.monthlyBudget, settings.hideAmounts)}
                     </span>
                   </span>
-                  <span className={`tabular-nums font-medium ${overBudget ? 'text-[#B42318]' : 'text-[#1F6E54]'}`}>
+                  <span className={`tabular-nums font-medium ${overBudget ? 'text-[#FDE68A]' : 'text-white'}`}>
                     {overBudget
-                      ? `已超支 ${formatMoney(monthTotals.expense - settings.monthlyBudget, settings.hideAmounts)}`
+                      ? `超支 ${formatMoney(monthTotals.expense - settings.monthlyBudget, settings.hideAmounts)}`
                       : `已用 ${budgetRatio.toFixed(0)}%`}
                   </span>
                 </div>
-                <div className="h-2 rounded-full bg-[#EFF2ED] overflow-hidden">
+                <div className="h-2 rounded-full bg-white/20 overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${
-                      overBudget ? 'bg-[#B42318]' : budgetRatio >= 80 ? 'bg-[#B45309]' : 'bg-[#1F6E54]'
+                      overBudget ? 'bg-[#FCD34D]' : 'bg-white'
                     }`}
                     style={{ width: `${Math.min(100, budgetRatio)}%` }}
                   />
@@ -247,21 +249,94 @@ export function TransactionListView({
             )}
           </section>
 
-          {/* Search and filters */}
-          <section className="space-y-3">
+          {/* Compact 4-action tactile dock */}
+          <section className="grid grid-cols-4 gap-2.5">
+            <button
+              type="button"
+              onClick={onAddNew}
+              className="card-elevated rounded-2xl py-3 px-2 flex flex-col items-center gap-1.5 hover:bg-[#FAFBF9] active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <span className="w-9 h-9 rounded-xl bg-[#E9F4EE] text-[#1B6B50] flex items-center justify-center">
+                <Plus className="w-4 h-4" />
+              </span>
+              <span className="text-xs font-medium text-[#16211C] whitespace-nowrap">记一笔</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenPending}
+              className="card-elevated rounded-2xl py-3 px-2 flex flex-col items-center gap-1.5 hover:bg-[#FAFBF9] active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <span className="w-9 h-9 rounded-xl bg-[#FEF6EC] text-[#B45309] flex items-center justify-center">
+                <Zap className="w-4 h-4" />
+              </span>
+              <span className="text-xs font-medium text-[#16211C] whitespace-nowrap">
+                自动记账{pendingCount > 0 ? `(${pendingCount})` : ''}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenAnalytics}
+              className="card-elevated rounded-2xl py-3 px-2 flex flex-col items-center gap-1.5 hover:bg-[#FAFBF9] active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <span className="w-9 h-9 rounded-xl bg-[#EBF2FE] text-[#2563EB] flex items-center justify-center">
+                <PieChart className="w-4 h-4" />
+              </span>
+              <span className="text-xs font-medium text-[#16211C] whitespace-nowrap">季度复盘</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => exportTransactionsToCsv(filtered, `家流水-${selectedMonth}.csv`)}
+              disabled={filtered.length === 0}
+              className="card-elevated rounded-2xl py-3 px-2 flex flex-col items-center gap-1.5 hover:bg-[#FAFBF9] active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
+            >
+              <span className="w-9 h-9 rounded-xl bg-[#F1F3EF] text-[#3E4944] flex items-center justify-center">
+                <Download className="w-4 h-4" />
+              </span>
+              <span className="text-xs font-medium text-[#16211C] whitespace-nowrap">导出账单</span>
+            </button>
+          </section>
+
+          {/* Pending auto-capture banner */}
+          {pendingCount > 0 && (
+            <button
+              type="button"
+              onClick={onOpenPending}
+              className="w-full text-left bg-[#FEF6EC] border border-[#F3DCBA] rounded-2xl px-4 sm:px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-[#FCEFD9] transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-[#B45309] text-white flex items-center justify-center shrink-0">
+                  <BellRing className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-[#92400E]">
+                    有 {pendingCount} 笔自动提取账单待核实
+                  </p>
+                  <p className="text-xs text-[#92400E]/80 mt-0.5 truncate">
+                    来自微信支付、支付宝或银行短信，确认后计入家庭流水
+                  </p>
+                </div>
+              </div>
+              <span className="flex items-center gap-1 text-xs font-semibold text-[#92400E] whitespace-nowrap shrink-0">
+                去核实 <ArrowRight className="w-4 h-4" />
+              </span>
+            </button>
+          )}
+
+          {/* Search & filter bar */}
+          <section className="space-y-2.5">
             <div className="relative">
-              <Search className="w-4 h-4 text-[#5D6963] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[#5F6C66] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 placeholder="搜索事项、类别、备注或成员…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-full min-h-[44px] pl-10 pr-4 rounded-xl bg-white border border-[#E4E8E2] focus:border-[#1F6E54] outline-none text-sm text-[#17201C]"
+                className="w-full min-h-[44px] pl-10 pr-4 rounded-2xl bg-white border border-[#E6EAE4] focus:border-[#1B6B50] outline-none text-sm text-[#16211C] shadow-[0_1px_2px_rgba(22,33,28,0.02)]"
               />
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center p-1 bg-[#EAEFEA] rounded-lg">
+              <div className="inline-flex items-center p-1 bg-[#E8ECE6] rounded-xl">
                 {(
                   [
                     ['all', '全部'],
@@ -276,10 +351,10 @@ export function TransactionListView({
                       setTypeFilter(val);
                       setCategoryFilter('all');
                     }}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       typeFilter === val
-                        ? 'bg-white text-[#17201C] shadow-xs'
-                        : 'text-[#5D6963] hover:text-[#17201C]'
+                        ? 'bg-white text-[#16211C] shadow-xs'
+                        : 'text-[#5F6C66] hover:text-[#16211C]'
                     }`}
                   >
                     {label}
@@ -291,7 +366,7 @@ export function TransactionListView({
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
                 aria-label="按类别筛选"
-                className="min-h-[36px] px-2.5 py-1 rounded-lg bg-white border border-[#E4E8E2] text-xs text-[#17201C] outline-none"
+                className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white border border-[#E6EAE4] text-xs text-[#16211C] outline-none"
               >
                 <option value="all">全部分类</option>
                 {availableCategories.map((c) => (
@@ -305,7 +380,7 @@ export function TransactionListView({
                 value={memberFilter}
                 onChange={(e) => setMemberFilter(e.target.value)}
                 aria-label="按成员筛选"
-                className="min-h-[36px] px-2.5 py-1 rounded-lg bg-white border border-[#E4E8E2] text-xs text-[#17201C] outline-none"
+                className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white border border-[#E6EAE4] text-xs text-[#16211C] outline-none"
               >
                 <option value="all">全部成员</option>
                 {settings.members.map((m) => (
@@ -319,7 +394,7 @@ export function TransactionListView({
                 value={ledgerFilter}
                 onChange={(e) => setLedgerFilter(e.target.value)}
                 aria-label="按账本筛选"
-                className="min-h-[36px] px-2.5 py-1 rounded-lg bg-white border border-[#E4E8E2] text-xs text-[#17201C] outline-none"
+                className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white border border-[#E6EAE4] text-xs text-[#16211C] outline-none"
               >
                 <option value="all">全部账本</option>
                 {settings.ledgers.map((l) => (
@@ -331,10 +406,10 @@ export function TransactionListView({
             </div>
           </section>
 
-          {/* Daily grouped transaction list */}
+          {/* Daily grouped transaction stream with CategoryIcon tiles */}
           {groupedByDate.length === 0 ? (
-            <section className="bg-white border border-[#E4E8E2] rounded-2xl p-8 text-center">
-              <div className="w-36 h-24 mx-auto mb-4 rounded-xl overflow-hidden bg-[#F1F3EF]">
+            <section className="card-elevated rounded-3xl p-8 text-center">
+              <div className="w-36 h-24 mx-auto mb-4 rounded-2xl overflow-hidden bg-[#F1F3EF]">
                 <img
                   src={EMPTY_IMAGE_URL}
                   alt="整洁的空白记账卡片"
@@ -342,19 +417,19 @@ export function TransactionListView({
                   className="w-full h-full object-cover"
                 />
               </div>
-              <h3 className="text-base font-semibold text-[#17201C]">
-                {transactions.length === 0 ? '还没有流水记录' : '本月暂无符合条件的账目'}
+              <h3 className="text-base font-semibold text-[#16211C]">
+                {transactions.length === 0 ? '开启你的第一份家庭流水' : '本月暂无符合条件的账目'}
               </h3>
-              <p className="mt-1.5 text-sm text-[#5D6963] max-w-sm mx-auto">
+              <p className="mt-1.5 text-sm text-[#5F6C66] max-w-sm mx-auto">
                 {transactions.length === 0
-                  ? '点下方按钮记下第一笔，也可以一键载入示例数据快速体验季度/半年/全年复盘。'
-                  : '可以切换月份、放宽筛选条件，或立即记一笔新流水。'}
+                  ? '可直接记一笔、进入“自动记账”开启通知监听，或一键载入示例数据体验完整报表。'
+                  : '试试切换月份、清空搜索词，或马上补记一笔。'}
               </p>
               <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
                 <button
                   type="button"
                   onClick={onAddNew}
-                  className="min-h-[44px] px-5 rounded-xl bg-[#1F6E54] text-white text-sm font-medium hover:bg-[#185742] transition-colors cursor-pointer"
+                  className="min-h-[44px] px-5 rounded-xl bg-[#1B6B50] text-white text-sm font-medium hover:bg-[#14533E] transition-colors cursor-pointer"
                 >
                   记一笔
                 </button>
@@ -363,7 +438,7 @@ export function TransactionListView({
                     type="button"
                     onClick={handleSeed}
                     disabled={seeding}
-                    className="min-h-[44px] px-5 rounded-xl bg-white border border-[#D5DBD2] text-[#17201C] text-sm font-medium hover:bg-[#F7F8F6] transition-colors disabled:opacity-60 cursor-pointer"
+                    className="min-h-[44px] px-5 rounded-xl bg-white border border-[#DCE2DA] text-[#16211C] text-sm font-medium hover:bg-[#F7F8F6] transition-colors disabled:opacity-60 cursor-pointer"
                   >
                     {seeding ? '载入中…' : '载入示例家庭流水'}
                   </button>
@@ -373,17 +448,14 @@ export function TransactionListView({
           ) : (
             <div className="space-y-4">
               {groupedByDate.map(([dateKey, group]) => (
-                <section
-                  key={dateKey}
-                  className="bg-white border border-[#E4E8E2] rounded-2xl overflow-hidden"
-                >
-                  <div className="px-4 sm:px-5 py-2.5 bg-[#FAFBFA] border-b border-[#EFF2ED] flex items-center justify-between text-xs text-[#5D6963]">
-                    <span className="font-medium text-[#3E4944] tabular-nums">
+                <section key={dateKey} className="card-elevated rounded-2xl overflow-hidden">
+                  <div className="px-4 sm:px-5 py-2.5 bg-[#FAFBF9] border-b border-[#EEF1EC] flex items-center justify-between text-xs text-[#5F6C66]">
+                    <span className="font-semibold text-[#33403A] tabular-nums">
                       {formatShortDate(dateKey)}
                     </span>
                     <div className="flex items-center gap-3 tabular-nums">
                       {group.income > 0 && (
-                        <span className="text-[#1F6E54]">
+                        <span className="text-[#1B6B50] font-medium">
                           收 {formatMoney(group.income, settings.hideAmounts)}
                         </span>
                       )}
@@ -392,21 +464,32 @@ export function TransactionListView({
                       )}
                     </div>
                   </div>
-                  <div className="divide-y divide-[#EFF2ED]">
+                  <div className="divide-y divide-[#F0F3EE]">
                     {group.items.map((item) => (
                       <button
                         key={item.id}
                         type="button"
                         onClick={() => onEdit(item)}
-                        className="w-full text-left px-4 sm:px-5 py-3.5 hover:bg-[#F9FAF8] active:bg-[#F1F3EF] transition-colors flex items-start justify-between gap-4 cursor-pointer"
+                        className="w-full text-left px-4 sm:px-5 py-3.5 hover:bg-[#F9FAF8] active:bg-[#F1F4F0] transition-colors flex items-start gap-3.5 cursor-pointer"
                       >
+                        <div className="pt-0.5">
+                          <CategoryIcon category={item.category} size="md" />
+                        </div>
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-baseline gap-2">
-                            <span className="text-sm font-medium text-[#17201C] truncate">
+                          <div className="flex items-baseline justify-between gap-3">
+                            <span className="text-sm font-semibold text-[#16211C] truncate">
                               {item.title}
                             </span>
+                            <span
+                              className={`text-sm sm:text-base font-bold tabular-nums whitespace-nowrap shrink-0 ${
+                                item.type === 'income' ? 'text-[#1B6B50]' : 'text-[#16211C]'
+                              }`}
+                            >
+                              {item.type === 'income' ? '+' : '-'}
+                              {formatMoney(item.amount, settings.hideAmounts)}
+                            </span>
                           </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[#5D6963]">
+                          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[#5F6C66]">
                             <span>{item.category}</span>
                             <span aria-hidden="true">·</span>
                             <span>{item.member}</span>
@@ -422,19 +505,11 @@ export function TransactionListView({
                             )}
                           </div>
                           {item.note && (
-                            <p className="mt-1.5 text-xs text-[#4A5650] line-clamp-2">
-                              备注：{item.note}
+                            <p className="mt-1.5 text-xs text-[#4C5953] line-clamp-2">
+                              {item.note}
                             </p>
                           )}
                         </div>
-                        <span
-                          className={`text-sm sm:text-base font-semibold tabular-nums whitespace-nowrap shrink-0 pt-0.5 ${
-                            item.type === 'income' ? 'text-[#1F6E54]' : 'text-[#17201C]'
-                          }`}
-                        >
-                          {item.type === 'income' ? '+' : '-'}
-                          {formatMoney(item.amount, settings.hideAmounts)}
-                        </span>
                       </button>
                     ))}
                   </div>
@@ -446,64 +521,79 @@ export function TransactionListView({
 
         {/* Right contextual column on desktop */}
         <aside className="hidden lg:block lg:col-span-4 space-y-5 sticky top-20">
-          <div className="bg-white border border-[#E4E8E2] rounded-2xl p-5">
-            <h3 className="text-sm font-semibold text-[#17201C]">快捷操作</h3>
-            <div className="mt-3 space-y-2.5">
+          {/* Monthly top spending breakdown */}
+          <div className="card-elevated rounded-2xl p-5">
+            <div className="flex items-center justify-between mb-3.5">
+              <h3 className="text-sm font-semibold text-[#16211C]">本月花销去向</h3>
               <button
                 type="button"
-                onClick={onAddNew}
-                className="w-full min-h-[44px] px-4 rounded-xl bg-[#1F6E54] text-white text-sm font-medium flex items-center justify-center gap-2 hover:bg-[#185742] transition-colors cursor-pointer"
+                onClick={onOpenAnalytics}
+                className="text-xs font-medium text-[#1B6B50] hover:underline cursor-pointer"
               >
-                <Plus className="w-4 h-4" />
-                记一笔收支
-              </button>
-              <button
-                type="button"
-                onClick={onOpenPending}
-                className="w-full min-h-[44px] px-4 rounded-xl bg-[#F7F8F6] border border-[#E4E8E2] text-[#17201C] text-sm font-medium hover:bg-[#EFF2ED] transition-colors cursor-pointer"
-              >
-                粘贴/拍照识别账单{pendingCount > 0 ? `（${pendingCount} 待核实）` : ''}
-              </button>
-              <button
-                type="button"
-                onClick={() => exportTransactionsToCsv(filtered, `家流水-${selectedMonth}.csv`)}
-                disabled={filtered.length === 0}
-                className="w-full min-h-[42px] px-4 rounded-xl bg-white border border-[#E4E8E2] text-[#3E4944] text-sm font-medium flex items-center justify-center gap-2 hover:bg-[#F7F8F6] transition-colors disabled:opacity-50 cursor-pointer"
-              >
-                <Download className="w-4 h-4" />
-                导出本月 CSV
+                详细复盘
               </button>
             </div>
-          </div>
-
-          <div className="bg-white border border-[#E4E8E2] rounded-2xl p-5">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-semibold text-[#17201C] flex items-center gap-1.5">
-                <Repeat className="w-4 h-4 text-[#1F6E54]" />
-                本月待入账固定项
-              </h3>
-              <span className="text-xs text-[#5D6963] tabular-nums">{dueRecurring.length} 项</span>
-            </div>
-            {dueRecurring.length === 0 ? (
-              <p className="text-xs text-[#5D6963] leading-relaxed">
-                本月设定的固定收支已全部入账，可在“家庭设置”中管理房贷、物业、工资等周期账。
+            {monthTotals.topCats.length === 0 ? (
+              <p className="text-xs text-[#5F6C66] leading-relaxed">
+                本月暂无支出，记几笔后这里会自动展示前四大支出类别。
               </p>
             ) : (
-              <div className="divide-y divide-[#EFF2ED]">
+              <div className="space-y-3">
+                {monthTotals.topCats.map((cat) => (
+                  <div key={cat.name}>
+                    <div className="flex items-center justify-between text-xs mb-1">
+                      <span className="font-medium text-[#16211C]">{cat.name}</span>
+                      <span className="tabular-nums text-[#5F6C66]">
+                        {formatMoney(cat.value, settings.hideAmounts)} · {cat.percent}%
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-[#EEF1EC] overflow-hidden">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${Math.max(4, cat.percent)}%`,
+                          backgroundColor: getCategoryColor(cat.name),
+                        }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Due recurring bills */}
+          <div className="card-elevated rounded-2xl p-5">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-semibold text-[#16211C] flex items-center gap-1.5">
+                <Repeat className="w-4 h-4 text-[#1B6B50]" />
+                本月待入账固定项
+              </h3>
+              <span className="text-xs text-[#5F6C66] tabular-nums">{dueRecurring.length} 项</span>
+            </div>
+            {dueRecurring.length === 0 ? (
+              <p className="text-xs text-[#5F6C66] leading-relaxed">
+                本月固定收支已全部入账，可在“家庭设置”里管理房贷、物业和工资。
+              </p>
+            ) : (
+              <div className="divide-y divide-[#F0F3EE]">
                 {dueRecurring.map((bill) => (
                   <div key={bill.id} className="py-2.5 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-[#17201C] truncate">{bill.title}</p>
-                      <p className="text-xs text-[#5D6963] tabular-nums">
-                        每月{bill.dayOfMonth}日 · {bill.type === 'income' ? '+' : '-'}
-                        {formatMoney(bill.amount, settings.hideAmounts)}
-                      </p>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <CategoryIcon category={bill.category} size="sm" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-[#16211C] truncate">{bill.title}</p>
+                        <p className="text-xs text-[#5F6C66] tabular-nums">
+                          每月{bill.dayOfMonth}日 · {bill.type === 'income' ? '+' : '-'}
+                          {formatMoney(bill.amount, settings.hideAmounts)}
+                        </p>
+                      </div>
                     </div>
                     <button
                       type="button"
                       disabled={postingId === bill.id}
                       onClick={() => handlePostRecurring(bill)}
-                      className="min-h-[34px] px-3 rounded-lg bg-[#EAF3EF] text-[#1F6E54] text-xs font-medium hover:bg-[#DCECE5] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="min-h-[34px] px-3 rounded-lg bg-[#E9F4EE] text-[#1B6B50] text-xs font-medium hover:bg-[#D8EDE1] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       {postingId === bill.id ? '记入中' : '入账'}
                     </button>
