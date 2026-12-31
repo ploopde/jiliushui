@@ -977,60 +977,31 @@ function LedgerApp() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F4F6F3] text-[#16211C] flex flex-col">
-      <header className="sticky top-0 z-30 h-14 lg:h-16 bg-white/95 backdrop-blur-md border-b border-[#E5EAE4] no-print">
-        <div className="w-full max-w-6xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-8">
-          <button
-            type="button"
-            onClick={() => setTab('ledger')}
-            className="flex items-baseline gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <span className="text-lg font-bold tracking-tight text-[#16211C]">家流水</span>
-            <span className="text-[11px] font-medium text-[#6B7872] tabular-nums">{APP_VERSION}</span>
-          </button>
+    <div className="min-h-screen bg-[#E6ECE5] text-[#16211C] flex justify-center">
+      <div className="w-full max-w-[460px] min-h-screen bg-[#F4F6F3] flex flex-col relative sm:shadow-[0_0_48px_-12px_rgba(22,33,28,0.18)]">
+        <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-[#E5EAE4] no-print">
+          <div className="h-full px-4 flex items-center justify-between gap-4">
+            <button
+              type="button"
+              onClick={() => setTab('ledger')}
+              className="flex items-baseline gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span className="text-lg font-bold tracking-tight text-[#16211C]">家流水</span>
+              <span className="text-[11px] font-medium text-[#6B7872] tabular-nums">{APP_VERSION}</span>
+            </button>
 
-          <nav className="hidden lg:flex items-center gap-7 text-sm font-medium">
-            {navItems.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setTab(item.key)}
-                className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  tab === item.key
-                    ? 'border-[#1B6B50] text-[#1B6B50]'
-                    : 'border-transparent text-[#5D6963] hover:text-[#16211C]'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </nav>
-
-          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => handleUpdateSettings({ hideAmounts: !activeSettings.hideAmounts })}
               aria-label={activeSettings.hideAmounts ? '显示金额' : '隐藏金额'}
-              className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#5D6963] hover:bg-[#F1F4F0] cursor-pointer"
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#5D6963] hover:bg-[#F1F4F0] cursor-pointer"
             >
               {activeSettings.hideAmounts ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setEditingTx(null);
-                setSheetOpen(true);
-              }}
-              className="hidden lg:inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-xl bg-[#1B6B50] text-white text-sm font-medium hover:bg-[#14523D] transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
-            >
-              <Plus className="w-4 h-4" />
-              记一笔
-            </button>
           </div>
-        </div>
-      </header>
+        </header>
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-24 lg:pb-12">
+        <main className="flex-1 w-full px-4 pt-4 pb-24">
         {tab === 'ledger' && (
           <TransactionListView
             transactions={transactions}
@@ -1057,12 +1028,14 @@ function LedgerApp() {
         {tab === 'pending' && (
           <PendingInboxView
             pendingItems={pendingItems}
+            transactions={transactions}
             settings={activeSettings}
             localMode={localMode}
             onAddPendingItems={handleAddPendingItems}
             onDirectPostItems={handleDirectPostItems}
             onConfirmItem={handleConfirmPending}
             onIgnoreItem={handleIgnorePending}
+            onDeleteTransaction={handleDeleteTransaction}
             onBatchConfirmAll={handleBatchConfirmAll}
           />
         )}
@@ -1093,92 +1066,93 @@ function LedgerApp() {
             onSignOut={handleSignOut}
           />
         )}
-      </main>
+        </main>
 
-      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E5EAE4] pb-safe no-print">
-        <div className="grid grid-cols-5 items-center h-[60px]">
-          <button
-            type="button"
-            onClick={() => setTab('ledger')}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap ${
-              tab === 'ledger' ? 'text-[#1B6B50]' : 'text-[#5D6963]'
-            }`}
-          >
-            <BookOpen className="w-5 h-5" />
-            <span className="text-[11px] font-medium">流水</span>
-          </button>
+        <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] z-40 bg-white/95 backdrop-blur-md border-t border-[#E5EAE4] pb-safe no-print">
+          <div className="grid grid-cols-5 items-center h-[60px]">
+            <button
+              type="button"
+              onClick={() => setTab('ledger')}
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap ${
+                tab === 'ledger' ? 'text-[#1B6B50]' : 'text-[#5D6963]'
+              }`}
+            >
+              <BookOpen className="w-5 h-5" />
+              <span className="text-[11px] font-medium">流水</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setTab('pending')}
-            className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap ${
-              tab === 'pending' ? 'text-[#1B6B50]' : 'text-[#5D6963]'
-            }`}
-          >
-            <Inbox className="w-5 h-5" />
-            <span className="text-[11px] font-medium tabular-nums">
-              自动{pendingItems.length > 0 ? `(${pendingItems.length})` : ''}
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setTab('pending')}
+              className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap ${
+                tab === 'pending' ? 'text-[#1B6B50]' : 'text-[#5D6963]'
+              }`}
+            >
+              <Inbox className="w-5 h-5" />
+              <span className="text-[11px] font-medium tabular-nums">
+                自动{pendingItems.length > 0 ? `(${pendingItems.length})` : ''}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setEditingTx(null);
-              setSheetOpen(true);
-            }}
-            aria-label="记一笔"
-            className="flex flex-col items-center justify-center cursor-pointer"
-          >
-            <span className="w-11 h-11 rounded-2xl bg-[#1B6B50] text-white flex items-center justify-center shadow-md active:scale-95 transition-transform">
-              <Plus className="w-6 h-6" />
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingTx(null);
+                setSheetOpen(true);
+              }}
+              aria-label="记一笔"
+              className="flex flex-col items-center justify-center cursor-pointer"
+            >
+              <span className="w-11 h-11 rounded-2xl bg-[#1B6B50] text-white flex items-center justify-center shadow-md active:scale-95 transition-transform">
+                <Plus className="w-6 h-6" />
+              </span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setTab('analytics')}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap ${
-              tab === 'analytics' ? 'text-[#1B6B50]' : 'text-[#5D6963]'
-            }`}
-          >
-            <BarChart3 className="w-5 h-5" />
-            <span className="text-[11px] font-medium">统计</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setTab('analytics')}
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap ${
+                tab === 'analytics' ? 'text-[#1B6B50]' : 'text-[#5D6963]'
+              }`}
+            >
+              <BarChart3 className="w-5 h-5" />
+              <span className="text-[11px] font-medium">统计</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setTab('settings')}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap ${
-              tab === 'settings' ? 'text-[#1B6B50]' : 'text-[#5D6963]'
-            }`}
-          >
-            <Settings className="w-5 h-5" />
-            <span className="text-[11px] font-medium">我的</span>
-          </button>
-        </div>
-      </nav>
+            <button
+              type="button"
+              onClick={() => setTab('settings')}
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap ${
+                tab === 'settings' ? 'text-[#1B6B50]' : 'text-[#5D6963]'
+              }`}
+            >
+              <Settings className="w-5 h-5" />
+              <span className="text-[11px] font-medium">我的</span>
+            </button>
+          </div>
+        </nav>
 
-      <LedgerEntrySheet
-        open={sheetOpen}
-        editing={editingTx}
-        members={activeSettings.members}
-        ledgers={activeSettings.ledgers}
-        quickExpenseCats={quickExpenseCats}
-        defaultLedger={activeSettings.ledgers[0]}
-        onClose={() => {
-          setSheetOpen(false);
-          setEditingTx(null);
-        }}
-        onSave={handleSaveTransaction}
-        onDelete={handleDeleteTransaction}
-      />
+        <LedgerEntrySheet
+          open={sheetOpen}
+          editing={editingTx}
+          members={activeSettings.members}
+          ledgers={activeSettings.ledgers}
+          quickExpenseCats={quickExpenseCats}
+          defaultLedger={activeSettings.ledgers[0]}
+          onClose={() => {
+            setSheetOpen(false);
+            setEditingTx(null);
+          }}
+          onSave={handleSaveTransaction}
+          onDelete={handleDeleteTransaction}
+        />
 
-      {toast && (
-        <div className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-[#17201C] text-white text-xs font-medium shadow-lg whitespace-nowrap no-print">
-          {toast}
-        </div>
-      )}
+        {toast && (
+          <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-[#17201C] text-white text-xs font-medium shadow-lg whitespace-nowrap no-print">
+            {toast}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

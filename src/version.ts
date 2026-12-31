@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.3.0';
-export const APP_VERSION_CODE = 10300;
-export const APP_SEMVER = '1.3.0';
+export const APP_VERSION = 'v1.3.2';
+export const APP_VERSION_CODE = 10302;
+export const APP_SEMVER = '1.3.2';
 export const APP_BUILD_DATE = '2026-12-31';
 
 export interface VersionEntry {
@@ -11,6 +11,26 @@ export interface VersionEntry {
 }
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.3.2',
+    date: '2026-12-31',
+    title: '彻底修复银行短信与动账通知重复记账 Bug',
+    notes: [
+      '安卓底层新增跨渠道 10 分钟智能去重记忆：同一笔收入/支出同时收到银行 App 动账和银行短信（或微信/支付宝与银行提醒）时只保留较完整的一条，即使先同步了一条也会拦截延迟到达的重复通知',
+      '同步时二次校验待核实队列与已入账流水，防止同日同金额跨渠道重复记账，并准确区分不同尾号银行卡和不同商户',
+      '新增“已去重”统计与“疑似重复记账一键清理”提示，方便移除旧版本产生的重复账单',
+    ],
+  },
+  {
+    version: 'v1.3.1',
+    date: '2026-12-31',
+    title: '紧急修复四位数金额截断错误与统一竖屏界面',
+    notes: [
+      '彻底修复识别引擎将无逗号的四位及以上金额截断为前三位的问题（如 1600 被误读为 160、15800 被误读为 158）',
+      '同步优化全角数字/标点识别，防止日期数字被误判为金额',
+      '取消宽屏电脑端右侧丑陋分栏，全站统一为与手机一致的精致竖屏卡片与底部五键导航',
+    ],
+  },
   {
     version: 'v1.3.0',
     date: '2026-12-31',

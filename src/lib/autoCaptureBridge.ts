@@ -18,6 +18,7 @@ export interface AutoCaptureStatus {
   smsPermissionGranted: boolean;
   queuedCount: number;
   seenCount: number;
+  dedupCount: number;
   lastCapturedLabel: string;
   lastCapturedTime: number;
 }
@@ -40,6 +41,7 @@ interface AutoCapturePluginInterface {
     smsPermissionGranted: boolean;
     queuedCount: number;
     seenCount: number;
+    dedupCount: number;
     lastCapturedLabel: string;
     lastCapturedTime: number;
   }>;
@@ -112,6 +114,7 @@ export async function getAutoCaptureStatus(): Promise<AutoCaptureStatus> {
       smsPermissionGranted: false,
       queuedCount: 0,
       seenCount: 0,
+      dedupCount: 0,
       lastCapturedLabel: '',
       lastCapturedTime: 0,
     };
@@ -125,6 +128,7 @@ export async function getAutoCaptureStatus(): Promise<AutoCaptureStatus> {
       smsPermissionGranted: Boolean(status.smsPermissionGranted),
       queuedCount: Number(status.queuedCount || 0),
       seenCount: Number(status.seenCount || 0),
+      dedupCount: Number(status.dedupCount || 0),
       lastCapturedLabel: String(status.lastCapturedLabel || ''),
       lastCapturedTime: Number(status.lastCapturedTime || 0),
     };
@@ -136,6 +140,7 @@ export async function getAutoCaptureStatus(): Promise<AutoCaptureStatus> {
       smsPermissionGranted: false,
       queuedCount: 0,
       seenCount: 0,
+      dedupCount: 0,
       lastCapturedLabel: '',
       lastCapturedTime: 0,
     };

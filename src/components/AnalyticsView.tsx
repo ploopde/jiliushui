@@ -358,8 +358,8 @@ export function AnalyticsView({
         )}
       </section>
 
-      {/* 4-column KPI strip */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+      {/* 2x2 KPI strip */}
+      <section className="grid grid-cols-2 gap-3">
         <div className="card-elevated rounded-2xl p-4 sm:p-5">
           <p className="text-xs text-[#5F6C66]">{range.label}收入</p>
           <p className="mt-1.5 text-xl sm:text-2xl font-bold tabular-nums text-[#1B6B50] truncate">
@@ -432,7 +432,7 @@ export function AnalyticsView({
                 <h3 className="text-base font-semibold text-white">{savedSummary.headline}</h3>
                 <p className="mt-1.5 text-sm text-white/85 leading-relaxed">{savedSummary.overview}</p>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-3">
                 <div className="bg-white/10 rounded-2xl p-4">
                   <h4 className="text-xs font-semibold text-white/90 mb-2">关键观察</h4>
                   <ul className="space-y-1.5 text-xs sm:text-sm text-white/85">
@@ -465,10 +465,10 @@ export function AnalyticsView({
         </section>
       )}
 
-      {/* Charts row: Bar trend + Donut category share */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      {/* Charts stack: Bar trend + Donut category share */}
+      <div className="grid grid-cols-1 gap-4">
         {range.months.length > 1 && (
-          <section className="lg:col-span-7 card-elevated rounded-2xl p-5">
+          <section className="card-elevated rounded-2xl p-4">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-base font-semibold text-[#16211C]">月度收支趋势</h2>
               <div className="flex items-center gap-4 text-xs text-[#5F6C66]">
@@ -515,7 +515,7 @@ export function AnalyticsView({
         )}
 
         <section
-          className={`${range.months.length > 1 ? 'lg:col-span-5' : 'lg:col-span-12'} card-elevated rounded-2xl p-5`}
+          className="card-elevated rounded-2xl p-4"
         >
           <h2 className="text-base font-semibold text-[#16211C] mb-3">支出占比分布</h2>
           {donutData.length === 0 ? (
@@ -572,7 +572,7 @@ export function AnalyticsView({
       </div>
 
       {/* Category ranking with CategoryIcon tiles */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 gap-4">
         <section className="card-elevated rounded-2xl p-5">
           <h2 className="text-base font-semibold text-[#16211C] mb-4">支出类别排行</h2>
           {stats.expCats.length === 0 ? (

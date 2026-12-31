@@ -19,6 +19,19 @@ export interface LocalParsedDraft {
 const BANK_NAME_RE =
   /(工商银行|建设银行|农业银行|中国银行|招商银行|交通银行|邮储银行|邮政储蓄|兴业银行|浦发银行|民生银行|光大银行|中信银行|平安银行|华夏银行|广发银行|北京银行|上海银行|宁波银行|江苏银行|南京银行|微众银行|网商银行|农商行|工行|建行|农行|中行|招行|交行|邮储)/;
 
+// IMPORTANT: Use (?:,\d{3})+ (NOT *) so eager alternation never truncates "1600" into "160"!
+const AMOUNT_NUM = '(\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)';
+
+function normalizeNumericText(input: string): string {
+  return input
+    .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+    .replace(/，/g, ',')
+    .replace(/．/g, '.')
+    .replace(/：/g, ':')
+    .replace(/(\d)\s*\.\s*(\d{1,2})(?!\d)/g, '$1.$2')
+    .replace(/(\d),(\d{3})\b/g, '$1,$2');
+}
+
 function detectSource(line: string, forcedSource?: Exclude<EntrySource, 'recurring'>): Exclude<EntrySource, 'recurring'> {
   if (forcedSource) return forcedSource;
   if (/微信支付|微信|零钱通|零钱|财付通/i.test(line)) return 'wechat';
@@ -33,11 +46,11 @@ function detectBankTag(line: string): string {
 }
 
 function detectType(line: string): 'income' | 'expense' {
-  // Handle signed bank statement amounts like "-328.00" or "+15800.00"
-  if (/(?:^|[\s,，])\+[\d,]+(?:\.\d{1,2})?/.test(line) && !/消费|扣款|支出/.test(line)) {
+  // Handle signed bank statement amounts like "-328.00" or "+15800.00" (ignore dates like 2026-12-31)
+  if (/(?:^|[\s,;:：])\+\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?(?![-\d])/.test(line) && !/消费|扣款|支出/.test(line)) {
     return 'income';
   }
-  if (/(?:^|[\s,，])-[\d,]+(?:\.\d{1,2})?/.test(line)) {
+  if (/(?:^|[\s,;:：])-\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?(?![-\d])/.test(line)) {
     return 'expense';
   }
   if (
@@ -79,15 +92,20 @@ function detectCategory(type: 'income' | 'expense', line: string): string {
   return '其他支出';
 }
 
-function extractAmount(line: string): number {
-  // Priority 1: explicit keyword + amount
+function extractAmount(rawLine: string): number {
+  const line = normalizeNumericText(rawLine);
+  // Strip dates (YYYY-MM-DD / MM-DD) before scanning so date digits never masquerade as amounts
+  const withoutDates = line.replace(/\b\d{4}[-/年.]\d{1,2}[-/月.]\d{1,2}日?\b/g, ' ');
   const patterns = [
-    /(?:人民币|交易金额|金额|消费|扣款|支出|入账|到账|转入|转出|转账|支付|实付|付款|收款|代扣|CNY|RMB|¥|￥)\s*[:：]?\s*[+-]?\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/i,
-    /[+-]\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*元?/,
-    /(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*元/,
+    new RegExp(
+      `(?:人民币|交易金额|金额|消费|扣款|支出|入账|到账|转入|转出|转账|支付|实付|付款|收款|代扣|CNY|RMB|¥|￥)\\s*[:：]?\\s*[+-]?\\s*${AMOUNT_NUM}`,
+      'i'
+    ),
+    new RegExp(`${AMOUNT_NUM}\\s*元`),
+    new RegExp(`(?:^|[\\s,;:])[+-]\\s*${AMOUNT_NUM}(?![-\\d])`),
   ];
   for (const p of patterns) {
-    const m = line.match(p);
+    const m = withoutDates.match(p);
     if (m?.[1]) {
       const n = Number(m[1].replace(/,/g, ''));
       if (Number.isFinite(n) && n > 0 && n <= 100000000) {
@@ -140,8 +158,8 @@ export function parseNotificationsLocally(
   const fallbackDate = todayIso();
   const segments = rawInput
     .split(/\r?\n+/)
-    .map((s) => s.replace(/^\s*\d+[.、)）]\s*/, '').trim())
-    .filter((s) => s.length >= 4);
+    .map((s) => s.replace(/^\s*\d{1,2}(?:[、)）]|\.(?!\d))\s*/, '').trim())
+    .filter((s) => s.length >= 3);
 
   const drafts: LocalParsedDraft[] = [];
 
@@ -149,7 +167,7 @@ export function parseNotificationsLocally(
     if (/验证码|动态码|登录密码|校验码|取件码/.test(seg)) continue;
 
     // Strip balance and card tail digits so regex always captures transaction amount
-    const cleaned = seg
+    const cleaned = normalizeNumericText(seg)
       .replace(/(?:活期|可用|当前|账户)?余额\s*(?:为|人民币|RMB)?\s*[:：]?\s*¥?￥?[\d,]+(?:\.\d{1,2})?\s*元?/gi, '')
       .replace(/尾号\s*\d{4}/g, '');
 
@@ -220,24 +238,29 @@ function looksLikeSingleReceipt(lines: string[], fullText: string): boolean {
   return false;
 }
 
-function extractReceiptTotalAmount(lines: string[], fullText: string): number {
+function extractReceiptTotalAmount(rawLines: string[], rawFullText: string): number {
+  const lines = rawLines.map(normalizeNumericText);
+  const fullText = normalizeNumericText(rawFullText);
+
   const numFrom = (s: string): number => {
-    const m = s.match(/(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})|\d+\.\d{1,2}|\d{1,6})/);
+    const m = s.match(new RegExp(AMOUNT_NUM));
     if (!m?.[1]) return 0;
     const n = Number(m[1].replace(/,/g, ''));
-    return Number.isFinite(n) && n > 0 && n <= 1000000 ? Math.round(n * 100) / 100 : 0;
+    return Number.isFinite(n) && n > 0 && n <= 100000000 ? Math.round(n * 100) / 100 : 0;
   };
 
-  // Priority 1: explicit total / actual-paid line (e.g. 实付: ¥136.80, 合计 68.50)
-  const strongTotalRe =
-    /(?:实付金额|实付|实际付款|实收金额|实收|应付金额|应付|合计金额|合计|总计|总额|支付金额|付款金额|收款金额|交易金额|账单金额|总价|应收)\s*[:：]?\s*[¥￥RMB元+-]*\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/i;
+  // Priority 1: explicit total / actual-paid line (e.g. 实付: ¥136.80, 合计 1600.00)
+  const strongTotalRe = new RegExp(
+    `(?:实付金额|实付|实际付款|实收金额|实收|应付金额|应付|合计金额|合计|总计|总额|支付金额|付款金额|收款金额|交易金额|账单金额|总价|应收)\\s*[:：]?\\s*[¥￥RMB元+-]*\\s*${AMOUNT_NUM}`,
+    'i'
+  );
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i];
     if (/找零|原价|优惠|折扣|积分|卡号|余额|单号|电话/.test(line)) continue;
     const m = line.match(strongTotalRe);
     if (m?.[1]) {
       const n = Number(m[1].replace(/,/g, ''));
-      if (Number.isFinite(n) && n > 0 && n <= 1000000) {
+      if (Number.isFinite(n) && n > 0 && n <= 100000000) {
         return Math.round(n * 100) / 100;
       }
     }
@@ -248,28 +271,31 @@ function extractReceiptTotalAmount(lines: string[], fullText: string): number {
     }
   }
 
-  // Priority 2: WeChat/Alipay big centered amount like "-136.80" or "¥136.80" or "+200.00"
+  // Priority 2: WeChat/Alipay big centered amount like "-1600.00" or "¥1600.00" or "+200.00"
+  const bigCurrencyRe = new RegExp(`^[+-]?\\s*[¥￥]\\s*${AMOUNT_NUM}$`);
+  const bigSignedRe = new RegExp(`^[+-]\\s*${AMOUNT_NUM}$`);
   for (const line of lines) {
     if (/找零|原价|优惠|折扣|积分|单价|余额|单号|尾号/.test(line)) continue;
-    const bigMatch = line.trim().match(/^[+-]?\s*[¥￥]\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)$/);
+    const bigMatch = line.trim().match(bigCurrencyRe);
     if (bigMatch?.[1]) {
       const n = Number(bigMatch[1].replace(/,/g, ''));
-      if (Number.isFinite(n) && n > 0 && n <= 1000000) return Math.round(n * 100) / 100;
+      if (Number.isFinite(n) && n > 0 && n <= 100000000) return Math.round(n * 100) / 100;
     }
-    const signedMatch = line.trim().match(/^[+-]\s*(\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2})$/);
+    const signedMatch = line.trim().match(bigSignedRe);
     if (signedMatch?.[1]) {
       const n = Number(signedMatch[1].replace(/,/g, ''));
-      if (Number.isFinite(n) && n > 0 && n <= 1000000) return Math.round(n * 100) / 100;
+      if (Number.isFinite(n) && n > 0 && n <= 100000000) return Math.round(n * 100) / 100;
     }
   }
 
-  // Priority 3: largest reasonable currency amount with decimals across receipt
+  // Priority 3: largest reasonable currency amount across receipt
   const candidates: number[] = [];
-  const allMatches = fullText.matchAll(/[¥￥]\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)|(\d{1,5}\.\d{2})\s*元/g);
+  const allMatchesRe = new RegExp(`[¥￥]\\s*${AMOUNT_NUM}|${AMOUNT_NUM}\\s*元`, 'g');
+  const allMatches = fullText.matchAll(allMatchesRe);
   for (const m of allMatches) {
     const raw = (m[1] || m[2] || '').replace(/,/g, '');
     const n = Number(raw);
-    if (Number.isFinite(n) && n > 0 && n <= 1000000) {
+    if (Number.isFinite(n) && n > 0 && n <= 100000000) {
       candidates.push(Math.round(n * 100) / 100);
     }
   }

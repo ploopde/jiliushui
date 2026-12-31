@@ -23,6 +23,7 @@ import {
   HouseholdSettings,
   LedgerScope,
   PendingItemRecord,
+  TransactionRecord,
 } from '../types';
 import {
   EXPENSE_CATEGORIES,
@@ -32,6 +33,7 @@ import {
 } from '../constants';
 import { formatMoney, parseCsvBills, todayIso } from '../lib/format';
 import { parseNotificationsLocally, parseReceiptOrScreenshotText } from '../lib/localParser';
+import { deduplicateDrafts, findDuplicateTransactions } from '../lib/dedup';
 import {
   AutoCapturePrefs,
   AutoCaptureStatus,
@@ -65,23 +67,27 @@ interface ParsedDraft {
 
 interface PendingInboxViewProps {
   pendingItems: PendingItemRecord[];
+  transactions: TransactionRecord[];
   settings: HouseholdSettings;
   localMode?: boolean;
   onAddPendingItems: (items: ParsedDraft[]) => Promise<void>;
   onDirectPostItems: (items: ParsedDraft[]) => Promise<void>;
   onConfirmItem: (item: PendingItemRecord, updates: Partial<PendingItemRecord>) => Promise<void>;
   onIgnoreItem: (item: PendingItemRecord) => Promise<void>;
+  onDeleteTransaction: (id: string) => Promise<void>;
   onBatchConfirmAll: () => Promise<void>;
 }
 
 export function PendingInboxView({
   pendingItems,
+  transactions,
   settings,
   localMode = false,
   onAddPendingItems,
   onDirectPostItems,
   onConfirmItem,
   onIgnoreItem,
+  onDeleteTransaction,
   onBatchConfirmAll,
 }: PendingInboxViewProps) {
   const [text, setText] = useState('');
@@ -92,6 +98,7 @@ export function PendingInboxView({
   const [draftEdits, setDraftEdits] = useState<Record<string, Partial<PendingItemRecord>>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [batchBusy, setBatchBusy] = useState(false);
+  const [cleaningDup, setCleaningDup] = useState(false);
 
   const [nativeStatus, setNativeStatus] = useState<AutoCaptureStatus>({
     supported: false,
@@ -100,6 +107,7 @@ export function PendingInboxView({
     smsPermissionGranted: false,
     queuedCount: 0,
     seenCount: 0,
+    dedupCount: 0,
     lastCapturedLabel: '',
     lastCapturedTime: 0,
   });
@@ -124,20 +132,64 @@ export function PendingInboxView({
     });
   };
 
+  const pendingRef = useRef<PendingItemRecord[]>(pendingItems);
+  const txRef = useRef<TransactionRecord[]>(transactions);
+  useEffect(() => {
+    pendingRef.current = pendingItems;
+  }, [pendingItems]);
+  useEffect(() => {
+    txRef.current = transactions;
+  }, [transactions]);
+
+  const duplicateGroups = React.useMemo(
+    () => findDuplicateTransactions(transactions),
+    [transactions]
+  );
+
   const routeDrafts = async (drafts: ParsedDraft[], originLabel: string) => {
+    const { unique, skipped } = deduplicateDrafts(drafts, pendingRef.current, txRef.current);
+    const dedupNote =
+      skipped > 0
+        ? `（已自动拦截 ${skipped} 笔重复提醒，短信/银行动账同笔只记一次）`
+        : '';
+
+    if (unique.length === 0) {
+      setParseHint(
+        skipped > 0
+          ? `${originLabel}：已自动拦截 ${skipped} 笔重复通知（金额、日期与已有记录相同），未重复记账。`
+          : `${originLabel}：没有可入账的新记录。`
+      );
+      return;
+    }
+
     if (prefs.autoPostHighConfidence) {
-      const high = drafts.filter((d) => d.confidence >= 0.9);
-      const low = drafts.filter((d) => d.confidence < 0.9);
+      const high = unique.filter((d) => d.confidence >= 0.9);
+      const low = unique.filter((d) => d.confidence < 0.9);
       if (high.length > 0) await onDirectPostItems(high);
       if (low.length > 0) await onAddPendingItems(low);
       setParseHint(
         `${originLabel}：已自动入账 ${high.length} 笔高置信账单${
           low.length > 0 ? `，另有 ${low.length} 笔进入待核实队列` : ''
-        }。`
+        }${dedupNote}。`
       );
     } else {
-      await onAddPendingItems(drafts);
-      setParseHint(`${originLabel}：已识别 ${drafts.length} 笔账单并加入待核实队列，请核对后入账。`);
+      await onAddPendingItems(unique);
+      setParseHint(`${originLabel}：已识别 ${unique.length} 笔账单并加入待核实队列${dedupNote}。`);
+    }
+  };
+
+  const handleRemoveDuplicateGroup = async (ids: string[]) => {
+    setCleaningDup(true);
+    setParseError('');
+    try {
+      for (const id of ids) {
+        await onDeleteTransaction(id);
+      }
+      setParseHint(`已清理 ${ids.length} 笔重复记账记录。`);
+    } catch (err) {
+      setParseError(err instanceof Error ? err.message : '清理重复记录失败。');
+    } finally {
+      setCleaningDup(false);
     }
   };
 
@@ -606,9 +658,9 @@ export function PendingInboxView({
               </p>
             </div>
             <div className="rounded-xl bg-white/12 px-3 py-2">
-              <p className="text-white/70">累计收到通知</p>
+              <p className="text-white/70">收到通知 / 已去重</p>
               <p className="font-semibold text-white mt-0.5 tabular-nums">
-                {nativeStatus.seenCount} 条
+                {nativeStatus.seenCount} / {nativeStatus.dedupCount}
               </p>
             </div>
           </div>
@@ -617,7 +669,7 @@ export function PendingInboxView({
         <div className="mt-4 pt-3.5 border-t border-white/15 flex flex-wrap items-center justify-between gap-3 text-xs text-white/85">
           <span className="inline-flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4 shrink-0" />
-            自动过滤验证码与广告 · 识图与监听均在本机完成
+            自动跨渠道去重（短信+银行动账同笔只记一次）
           </span>
           <button
             type="button"
@@ -628,6 +680,49 @@ export function PendingInboxView({
           </button>
         </div>
       </section>
+
+      {/* Existing Duplicate Transaction Cleaner */}
+      {duplicateGroups.length > 0 && (
+        <section className="rounded-2xl bg-[#FEF3F2] border border-[#FECDCA] p-4 space-y-2.5">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-[#B42318]">
+                检测到 {duplicateGroups.length} 组疑似重复记账
+              </h3>
+              <p className="text-xs text-[#912018] mt-0.5">
+                可能是之前银行短信和银行动账通知重复入账，点击即可只保留较完整的一笔。
+              </p>
+            </div>
+          </div>
+          <div className="space-y-2">
+            {duplicateGroups.map((g) => (
+              <div
+                key={g.key}
+                className="bg-white rounded-xl border border-[#FECDCA] px-3 py-2.5 flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#16211C] tabular-nums truncate">
+                    {g.keep.date} · {g.keep.type === 'income' ? '+' : '-'}
+                    {formatMoney(g.keep.amount, settings.hideAmounts)}
+                  </p>
+                  <p className="text-[11px] text-[#5F6C66] truncate mt-0.5">
+                    保留「{SOURCE_LABELS[g.keep.source] || g.keep.source}」，移除{' '}
+                    {g.duplicates.map((d) => SOURCE_LABELS[d.source] || d.source).join('、')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={cleaningDup}
+                  onClick={() => handleRemoveDuplicateGroup(g.duplicates.map((d) => d.id))}
+                  className="min-h-[34px] px-3 rounded-lg bg-[#B42318] text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                >
+                  移除重复
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Samsung / Android 13+ Restricted Settings Guide */}
       {nativeStatus.supported && (!nativeStatus.notificationListenerEnabled || !nativeStatus.serviceConnected) && (
@@ -667,7 +762,7 @@ export function PendingInboxView({
       )}
 
       {/* 4 Channel Cards */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <section className="grid grid-cols-2 gap-3">
         {channels.map((ch) => {
           const Icon = ch.icon;
           const enabled = prefs[ch.key];
@@ -776,7 +871,7 @@ export function PendingInboxView({
             ))}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-center gap-2.5 pt-1">
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
             <button
               type="submit"
               disabled={parsing}
@@ -887,7 +982,7 @@ export function PendingInboxView({
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-3.5">
             {pendingItems.map((item) => {
               const type = getField(item, 'type');
               const amount = getField(item, 'amount');

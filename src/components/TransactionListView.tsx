@@ -19,7 +19,7 @@ import {
 } from '../types';
 import { EMPTY_IMAGE_URL, EXPENSE_CATEGORIES, INCOME_CATEGORIES, SOURCE_LABELS } from '../constants';
 import { exportTransactionsToCsv, formatMoney, formatShortDate } from '../lib/format';
-import { CategoryIcon, getCategoryColor } from './CategoryIcon';
+import { CategoryIcon } from './CategoryIcon';
 
 interface TransactionListViewProps {
   transactions: TransactionRecord[];
@@ -155,10 +155,8 @@ export function TransactionListView({
   };
 
   return (
-    <div className="space-y-5">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Main Column */}
-        <div className="lg:col-span-8 space-y-5 min-w-0">
+    <div className="space-y-4">
+      <div className="space-y-4 min-w-0">
           {/* Elevated Hero Emerald Balance Card */}
           <section className="hero-ledger-surface relative rounded-3xl p-5 sm:p-6 text-white overflow-hidden">
             {/* Subtle decorative ledger wave */}
@@ -517,65 +515,16 @@ export function TransactionListView({
               ))}
             </div>
           )}
-        </div>
-
-        {/* Right contextual column on desktop */}
-        <aside className="hidden lg:block lg:col-span-4 space-y-5 sticky top-20">
-          {/* Monthly top spending breakdown */}
-          <div className="card-elevated rounded-2xl p-5">
-            <div className="flex items-center justify-between mb-3.5">
-              <h3 className="text-sm font-semibold text-[#16211C]">本月花销去向</h3>
-              <button
-                type="button"
-                onClick={onOpenAnalytics}
-                className="text-xs font-medium text-[#1B6B50] hover:underline cursor-pointer"
-              >
-                详细复盘
-              </button>
-            </div>
-            {monthTotals.topCats.length === 0 ? (
-              <p className="text-xs text-[#5F6C66] leading-relaxed">
-                本月暂无支出，记几笔后这里会自动展示前四大支出类别。
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {monthTotals.topCats.map((cat) => (
-                  <div key={cat.name}>
-                    <div className="flex items-center justify-between text-xs mb-1">
-                      <span className="font-medium text-[#16211C]">{cat.name}</span>
-                      <span className="tabular-nums text-[#5F6C66]">
-                        {formatMoney(cat.value, settings.hideAmounts)} · {cat.percent}%
-                      </span>
-                    </div>
-                    <div className="h-2 rounded-full bg-[#EEF1EC] overflow-hidden">
-                      <div
-                        className="h-full rounded-full"
-                        style={{
-                          width: `${Math.max(4, cat.percent)}%`,
-                          backgroundColor: getCategoryColor(cat.name),
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
+          {/* Compact due recurring bills card when applicable */}
+          {dueRecurring.length > 0 && (
+            <section className="card-elevated rounded-2xl p-4">
+              <div className="flex items-center justify-between mb-2.5">
+                <h3 className="text-sm font-semibold text-[#16211C] flex items-center gap-1.5">
+                  <Repeat className="w-4 h-4 text-[#1B6B50]" />
+                  本月待入账固定项
+                </h3>
+                <span className="text-xs text-[#5F6C66] tabular-nums">{dueRecurring.length} 项</span>
               </div>
-            )}
-          </div>
-
-          {/* Due recurring bills */}
-          <div className="card-elevated rounded-2xl p-5">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-semibold text-[#16211C] flex items-center gap-1.5">
-                <Repeat className="w-4 h-4 text-[#1B6B50]" />
-                本月待入账固定项
-              </h3>
-              <span className="text-xs text-[#5F6C66] tabular-nums">{dueRecurring.length} 项</span>
-            </div>
-            {dueRecurring.length === 0 ? (
-              <p className="text-xs text-[#5F6C66] leading-relaxed">
-                本月固定收支已全部入账，可在“家庭设置”里管理房贷、物业和工资。
-              </p>
-            ) : (
               <div className="divide-y divide-[#F0F3EE]">
                 {dueRecurring.map((bill) => (
                   <div key={bill.id} className="py-2.5 flex items-center justify-between gap-2">
@@ -600,9 +549,8 @@ export function TransactionListView({
                   </div>
                 ))}
               </div>
-            )}
-          </div>
-        </aside>
+            </section>
+          )}
       </div>
     </div>
   );

@@ -241,7 +241,7 @@ export function SettingsView({
       </section>
 
       {/* Members & Ledgers */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 gap-4">
         <section className="card-elevated rounded-2xl p-5 space-y-3">
           <h2 className="text-sm font-semibold text-[#16211C]">家庭成员标签（最多 10 个）</h2>
           <div className="flex flex-wrap gap-2">

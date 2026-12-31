@@ -60,6 +60,7 @@ public class AutoCapturePlugin extends Plugin {
         ret.put("smsPermissionGranted", isSmsGranted());
         ret.put("queuedCount", CaptureStore.readAll(getContext()).length());
         ret.put("seenCount", CaptureStore.getSeenCount(getContext()));
+        ret.put("dedupCount", CaptureStore.getDedupCount(getContext()));
         ret.put("lastCapturedLabel", CaptureStore.getLastCapturedLabel(getContext()));
         ret.put("lastCapturedTime", CaptureStore.getLastCapturedTime(getContext()));
         call.resolve(ret);
