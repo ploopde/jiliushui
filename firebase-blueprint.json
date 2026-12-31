@@ -1,0 +1,403 @@
+{
+  "entities": {
+    "HouseholdSettings": {
+      "title": "HouseholdSettings",
+      "description": "Private household preferences, family profile, monthly budget, and bounded member/ledger presets.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "familyType": {
+          "type": "string",
+          "enum": ["couple", "family_kids", "extended", "general"]
+        },
+        "householdName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "monthlyBudget": {
+          "type": "number"
+        },
+        "largeText": {
+          "type": "boolean"
+        },
+        "hideAmounts": {
+          "type": "boolean"
+        },
+        "members": {
+          "type": "array"
+        },
+        "ledgers": {
+          "type": "array"
+        },
+        "demoSeeded": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "familyType",
+        "householdName",
+        "monthlyBudget",
+        "largeText",
+        "hideAmounts",
+        "members",
+        "ledgers",
+        "demoSeeded",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "A confirmed family income or expense running ledger entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["income", "expense"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "member": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["public", "private"]
+        },
+        "ledger": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "source": {
+          "type": "string",
+          "enum": ["manual", "wechat", "alipay", "sms", "bank", "receipt", "csv", "recurring"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "type",
+        "amount",
+        "category",
+        "title",
+        "date",
+        "member",
+        "scope",
+        "ledger",
+        "source",
+        "note",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PendingItem": {
+      "title": "PendingItem",
+      "description": "An auto-captured or imported payment notification awaiting user verification before posting.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["income", "expense"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "member": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["public", "private"]
+        },
+        "ledger": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "source": {
+          "type": "string",
+          "enum": ["wechat", "alipay", "sms", "bank", "receipt", "csv", "manual"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "rawText": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "confirmed", "ignored"]
+        },
+        "confidence": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "type",
+        "amount",
+        "category",
+        "title",
+        "date",
+        "member",
+        "scope",
+        "ledger",
+        "source",
+        "note",
+        "rawText",
+        "status",
+        "confidence",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RecurringBill": {
+      "title": "RecurringBill",
+      "description": "A recurring household income or fixed bill template for quick monthly posting.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["income", "expense"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "dayOfMonth": {
+          "type": "integer"
+        },
+        "member": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["public", "private"]
+        },
+        "ledger": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "lastPostedMonth": {
+          "type": "string",
+          "maxLength": 7
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "type",
+        "amount",
+        "category",
+        "title",
+        "dayOfMonth",
+        "member",
+        "scope",
+        "ledger",
+        "note",
+        "lastPostedMonth",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PeriodSummary": {
+      "title": "PeriodSummary",
+      "description": "Saved quarterly, semi-annual, or annual plain-language review generated from ledger data.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "periodKey": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "periodType": {
+          "type": "string",
+          "enum": ["quarter", "half", "year"]
+        },
+        "headline": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "overview": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "highlights": {
+          "type": "array"
+        },
+        "suggestions": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "periodKey",
+        "periodType",
+        "headline",
+        "overview",
+        "highlights",
+        "suggestions",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/settings/{settingsId}": {
+      "schema": { "$ref": "#/entities/HouseholdSettings" },
+      "description": "Private household settings document (settingsId = main)."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Private confirmed family income and expense ledger entries."
+    },
+    "/users/{userId}/pendingItems/{itemId}": {
+      "schema": { "$ref": "#/entities/PendingItem" },
+      "description": "Private pending notification items awaiting user verification."
+    },
+    "/users/{userId}/recurring/{recurringId}": {
+      "schema": { "$ref": "#/entities/RecurringBill" },
+      "description": "Private recurring fixed bill and income templates."
+    },
+    "/users/{userId}/summaries/{summaryId}": {
+      "schema": { "$ref": "#/entities/PeriodSummary" },
+      "description": "Private saved quarterly, semi-annual, and annual review summaries."
+    }
+  }
+}

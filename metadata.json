@@ -1,0 +1,6 @@
+{
+  "name": "家流水",
+  "description": "面向主流家庭（有娃家庭、年轻夫妻及各类人群）的日常收支流水账本，支持极速手动记账与备注、微信/支付宝/短信/银行通知及小票截图智能解析待核实、季度/半年/年度复盘分析。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
