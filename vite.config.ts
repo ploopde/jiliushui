@@ -9,6 +9,28 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      // Resolves Firebase config when present (AI Studio cloud mode) or safely returns null
+      // when absent (e.g. standalone offline Android APK builds on GitHub Actions).
+      {
+        name: 'optional-firebase-applet-config',
+        resolveId(id: string) {
+          if (id === 'virtual:firebase-applet-config') {
+            return '\0virtual:firebase-applet-config';
+          }
+          return null;
+        },
+        load(id: string) {
+          if (id !== '\0virtual:firebase-applet-config') {
+            return null;
+          }
+          const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
+          if (fs.existsSync(configPath)) {
+            const raw = fs.readFileSync(configPath, 'utf-8');
+            return `export default ${raw};`;
+          }
+          return 'export default null;';
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

@@ -29,6 +29,7 @@ import {
   auth,
   db,
   handleFirestoreError,
+  hasFirebaseConfig,
   OperationType,
   signInWithGoogle,
   signOutUser,
@@ -81,9 +82,9 @@ function makeDefaultSettings(uid: string): HouseholdSettings {
 function LedgerApp() {
   const isNativeApp = useMemo(() => {
     try {
-      return Capacitor.isNativePlatform();
+      return Capacitor.isNativePlatform() || !hasFirebaseConfig;
     } catch {
-      return false;
+      return true;
     }
   }, []);
 
@@ -130,7 +131,7 @@ function LedgerApp() {
 
   // Startup connection check & Auth subscription (skipped in native APK offline mode)
   useEffect(() => {
-    if (isNativeApp) {
+    if (isNativeApp || !auth) {
       setAuthReady(true);
       return;
     }
@@ -167,7 +168,7 @@ function LedgerApp() {
   // Load or initialize household settings + subscribe to user's private collections (cloud mode)
   const uid = user?.uid;
   useEffect(() => {
-    if (localMode) return;
+    if (localMode || !db) return;
     if (!authReady || !uid) {
       setSettings(null);
       setTransactions([]);
@@ -177,8 +178,9 @@ function LedgerApp() {
       return;
     }
 
+    const firestore = db;
     let cancelled = false;
-    const settingsRef = doc(db, 'users', uid, 'settings', 'main');
+    const settingsRef = doc(firestore, 'users', uid, 'settings', 'main');
 
     async function initSettings() {
       try {
@@ -204,7 +206,7 @@ function LedgerApp() {
 
     const txPath = `users/${uid}/transactions`;
     const unsubTx = onSnapshot(
-      query(collection(db, txPath), where('ownerId', '==', uid), limit(600)),
+      query(collection(firestore, txPath), where('ownerId', '==', uid), limit(600)),
       (snap) => {
         const rows: TransactionRecord[] = snap.docs.map((d) => ({
           ...(d.data() as Omit<TransactionRecord, 'id'>),
@@ -218,7 +220,7 @@ function LedgerApp() {
     const pendPath = `users/${uid}/pendingItems`;
     const unsubPend = onSnapshot(
       query(
-        collection(db, pendPath),
+        collection(firestore, pendPath),
         where('ownerId', '==', uid),
         where('status', '==', 'pending'),
         limit(100)
@@ -235,7 +237,7 @@ function LedgerApp() {
 
     const recPath = `users/${uid}/recurring`;
     const unsubRec = onSnapshot(
-      query(collection(db, recPath), where('ownerId', '==', uid), limit(50)),
+      query(collection(firestore, recPath), where('ownerId', '==', uid), limit(50)),
       (snap) => {
         const rows: RecurringBillRecord[] = snap.docs.map((d) => ({
           ...(d.data() as Omit<RecurringBillRecord, 'id'>),
@@ -248,7 +250,7 @@ function LedgerApp() {
 
     const sumPath = `users/${uid}/summaries`;
     const unsubSum = onSnapshot(
-      query(collection(db, sumPath), where('ownerId', '==', uid), limit(40)),
+      query(collection(firestore, sumPath), where('ownerId', '==', uid), limit(40)),
       (snap) => {
         const rows: PeriodSummaryRecord[] = snap.docs.map((d) => ({
           ...(d.data() as Omit<PeriodSummaryRecord, 'id'>),
@@ -311,7 +313,7 @@ function LedgerApp() {
     if (!activeSettings) return;
     const merged: HouseholdSettings = { ...activeSettings, ...patch, ownerId };
     setSettings(merged);
-    if (localMode || !uid) return;
+    if (localMode || !uid || !db) return;
     const path = `users/${uid}/settings/main`;
     try {
       await updateDoc(doc(db, path), {
@@ -378,7 +380,7 @@ function LedgerApp() {
       return;
     }
 
-    if (!uid) return;
+    if (!uid || !db) return;
     if (payload.id) {
       const path = `users/${uid}/transactions/${payload.id}`;
       try {
@@ -430,7 +432,7 @@ function LedgerApp() {
       showToast('已删除该笔记录');
       return;
     }
-    if (!uid) return;
+    if (!uid || !db) return;
     const path = `users/${uid}/transactions/${id}`;
     try {
       await deleteDoc(doc(db, path));
@@ -468,7 +470,7 @@ function LedgerApp() {
       return;
     }
 
-    if (!uid) return;
+    if (!uid || !db) return;
     const path = `users/${uid}/pendingItems`;
     try {
       const batch = writeBatch(db);
@@ -528,7 +530,7 @@ function LedgerApp() {
       return;
     }
 
-    if (!uid) return;
+    if (!uid || !db) return;
     const pendRef = doc(db, 'users', uid, 'pendingItems', item.id);
     const txRef = doc(collection(db, 'users', uid, 'transactions'));
     try {
@@ -574,7 +576,7 @@ function LedgerApp() {
       showToast('已忽略该条通知');
       return;
     }
-    if (!uid) return;
+    if (!uid || !db) return;
     const path = `users/${uid}/pendingItems/${item.id}`;
     try {
       await updateDoc(doc(db, path), {
@@ -609,7 +611,7 @@ function LedgerApp() {
       showToast(`已批量确认 ${created.length} 笔账单`);
       return;
     }
-    if (!uid) return;
+    if (!uid || !db) return;
     try {
       const batch = writeBatch(db);
       for (const item of pendingItems.slice(0, 50)) {
@@ -664,7 +666,7 @@ function LedgerApp() {
       setRecurring((prev) => [...prev, created]);
       return;
     }
-    if (!uid) return;
+    if (!uid || !db) return;
     const path = `users/${uid}/recurring`;
     try {
       await addDoc(collection(db, path), {
@@ -686,7 +688,7 @@ function LedgerApp() {
       showToast('已删除固定项');
       return;
     }
-    if (!uid) return;
+    if (!uid || !db) return;
     const path = `users/${uid}/recurring/${id}`;
     try {
       await deleteDoc(doc(db, path));
@@ -724,7 +726,7 @@ function LedgerApp() {
       return;
     }
 
-    if (!uid) return;
+    if (!uid || !db) return;
     try {
       const batch = writeBatch(db);
       const txRef = doc(collection(db, 'users', uid, 'transactions'));
@@ -779,7 +781,7 @@ function LedgerApp() {
       return;
     }
 
-    if (!uid) return;
+    if (!uid || !db) return;
     const ref = doc(db, 'users', uid, 'summaries', id);
     const exists = summaries.some((s) => s.id === id);
     try {
@@ -839,7 +841,7 @@ function LedgerApp() {
       return;
     }
 
-    if (!uid) return;
+    if (!uid || !db) return;
     try {
       const batch = writeBatch(db);
       for (const tx of seed.transactions) {

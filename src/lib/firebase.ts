@@ -1,5 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import {
+  Auth,
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
@@ -7,14 +8,29 @@ import {
 } from 'firebase/auth';
 import {
   doc,
+  Firestore,
   getDocFromServer,
   getFirestore,
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import firebaseConfig from 'virtual:firebase-applet-config';
 
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
+export const hasFirebaseConfig = Boolean(
+  firebaseConfig &&
+    firebaseConfig.projectId &&
+    firebaseConfig.apiKey &&
+    firebaseConfig.firestoreDatabaseId
+);
+
+const app = hasFirebaseConfig
+  ? initializeApp(firebaseConfig as Record<string, string>)
+  : null;
+
+export const db: Firestore | null =
+  app && firebaseConfig?.firestoreDatabaseId
+    ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
+    : null;
+
+export const auth: Auth | null = app ? getAuth(app) : null;
 
 export enum OperationType {
   CREATE = 'create',
@@ -50,13 +66,13 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: auth?.currentUser?.uid,
+      email: auth?.currentUser?.email,
+      emailVerified: auth?.currentUser?.emailVerified,
+      isAnonymous: auth?.currentUser?.isAnonymous,
+      tenantId: auth?.currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        auth?.currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],
@@ -69,6 +85,7 @@ export function handleFirestoreError(
 }
 
 export async function testConnection(): Promise<void> {
+  if (!db) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
@@ -79,11 +96,15 @@ export async function testConnection(): Promise<void> {
 }
 
 export async function signInWithGoogle() {
+  if (!auth) {
+    throw new Error('当前版本为本机离线版，请直接使用免登录模式。');
+  }
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
   return signInWithPopup(auth, provider);
 }
 
 export async function signOutUser() {
+  if (!auth) return;
   return signOut(auth);
 }
