@@ -38,6 +38,7 @@ import {
 } from './lib/firebase';
 import {
   getSavedAppMode,
+  hasExistingLocalDb,
   loadLocalDb,
   makeLocalId,
   saveLocalDb,
@@ -99,9 +100,13 @@ function LedgerApp() {
   }, []);
 
   const [appMode, setAppMode] = useState<'local' | 'cloud' | null>(() => {
-    if (isNativeApp) return 'local';
-    return getSavedAppMode();
+    const saved = getSavedAppMode();
+    if (saved) return saved;
+    // Upgrade path: existing APK users with saved ledger go straight home; brand-new installs see welcome page first
+    if (isNativeApp && hasExistingLocalDb()) return 'local';
+    return null;
   });
+  const [showWelcomeIntro, setShowWelcomeIntro] = useState(false);
 
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
@@ -1018,6 +1023,23 @@ function LedgerApp() {
     );
   }
 
+  if (showWelcomeIntro) {
+    return (
+      <WelcomeScreen
+        isPreview
+        onSignIn={handleSignIn}
+        onUseLocal={handleUseLocal}
+        onBackToHome={() => setShowWelcomeIntro(false)}
+        onJumpTab={(nextTab) => {
+          setShowWelcomeIntro(false);
+          setTab(nextTab);
+        }}
+        isNativeApp={isNativeApp}
+        error={authError}
+      />
+    );
+  }
+
   const subTabTitle: Partial<Record<AppTab, string>> = {
     ledger: '流水明细',
     aa: 'AA清账',
@@ -1088,6 +1110,7 @@ function LedgerApp() {
               onOpenAA={() => setTab('aa')}
               onOpenAnalytics={() => setTab('analytics')}
               onOpenSettings={() => setTab('settings')}
+              onOpenFeatureIntro={() => setShowWelcomeIntro(true)}
               onQuickCamera={() => {
                 setPendingAutoLaunch('camera');
                 setTab('pending');

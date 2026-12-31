@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.5.0';
-export const APP_VERSION_CODE = 10500;
-export const APP_SEMVER = '1.5.0';
+export const APP_VERSION = 'v1.5.2';
+export const APP_VERSION_CODE = 10502;
+export const APP_SEMVER = '1.5.2';
 export const APP_BUILD_DATE = '2026-12-31';
 
 export interface VersionEntry {
@@ -11,6 +11,27 @@ export interface VersionEntry {
 }
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.5.2',
+    date: '2026-12-31',
+    title: '功能介绍回归欢迎页、彻底去除余额标题并自动回填类别',
+    notes: [
+      '首页下方恢复清爽简洁，不再堆放介绍内容；完整的“软件功能介绍”留在首次进入前的欢迎页，同时保留首页右上角的“功能介绍”快捷入口，点击随时回看并支持返回首页或直达对应功能',
+      '彻底拦截并剔除银行截图中的“余额 / 余颜”等私密余额文字（含 OCR 错字），对方名称缺失时直接填写收支类别（如“旅游出行”、“其他收入”、“其他支出”）',
+      '增强军队/武警前缀容错识别（如“中国人民武式武装警察”自动简化为“武警”）',
+      '打开新版本时自动清理本机已存账单中误截取的“余额 / 余颜”标题并自动替换为对应类别',
+    ],
+  },
+  {
+    version: 'v1.5.1',
+    date: '2026-12-31',
+    title: '首页恢复完整软件功能介绍与配图修复',
+    notes: [
+      '在手机端和电脑端首页完整恢复原版软件功能介绍（含温馨家庭配图、核心亮点说明与四大功能直达卡片，点击即可进入对应功能）',
+      '首页顶部新增“功能介绍”快捷入口，点击一键滚动到介绍专区',
+      '修复离线打包安卓 APK 时宣传配图路径未随应用打包的问题，确保手机端离线也能清晰显示图片',
+    ],
+  },
   {
     version: 'v1.5.0',
     date: '2026-12-31',

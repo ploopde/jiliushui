@@ -40,6 +40,7 @@ interface HomeViewProps {
   onOpenAA: () => void;
   onOpenAnalytics: () => void;
   onOpenSettings: () => void;
+  onOpenFeatureIntro: () => void;
   onQuickCamera: () => void;
   onQuickGallery: () => void;
   onSeedDemo: () => Promise<void>;
@@ -68,6 +69,7 @@ export function HomeView({
   onOpenAA,
   onOpenAnalytics,
   onOpenSettings,
+  onOpenFeatureIntro,
   onQuickCamera,
   onQuickGallery,
   onSeedDemo,
@@ -188,14 +190,23 @@ export function HomeView({
               {APP_VERSION}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={onToggleHideAmounts}
-            aria-label={settings.hideAmounts ? '显示金额' : '隐藏金额'}
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-white/90 hover:bg-white/15 transition-colors cursor-pointer"
-          >
-            {settings.hideAmounts ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenFeatureIntro}
+              className="min-h-[34px] px-2.5 rounded-xl text-xs font-medium text-white/95 hover:bg-white/15 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              功能介绍
+            </button>
+            <button
+              type="button"
+              onClick={onToggleHideAmounts}
+              aria-label={settings.hideAmounts ? '显示金额' : '隐藏金额'}
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-white/90 hover:bg-white/15 transition-colors cursor-pointer"
+            >
+              {settings.hideAmounts ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+            </button>
+          </div>
         </div>
 
         {/* Search input bar */}

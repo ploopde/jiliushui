@@ -1,4 +1,6 @@
 import { EntrySource, FamilyType } from './types';
+import heroImageAsset from './assets/images/family_ledger_hero_1798685553926.jpg';
+import emptyImageAsset from './assets/images/empty_receipt_desk_1798685554232.jpg';
 
 export const EXPENSE_CATEGORIES = [
   '买菜做饭',
@@ -100,8 +102,8 @@ export const SAMPLE_NOTIFICATIONS: Array<{ label: string; text: string }> = [
   },
 ];
 
-export const HERO_IMAGE_URL = '/src/assets/images/family_ledger_hero_1798685553926.jpg';
-export const EMPTY_IMAGE_URL = '/src/assets/images/empty_receipt_desk_1798685554232.jpg';
+export const HERO_IMAGE_URL = heroImageAsset;
+export const EMPTY_IMAGE_URL = emptyImageAsset;
 
 export function buildDemoSeedData(ownerId: string, year: number, currentMonthIdx: number) {
   // Generate realistic 12 months / up-to-current-month data for quarterly, half-year, and annual analysis

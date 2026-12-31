@@ -185,7 +185,7 @@ function extractHeaderCardTail(text: string): string {
 }
 
 function looksLikeBankStatement(lines: string[], fullText: string): boolean {
-  const balanceLineCount = lines.filter((l) => /余额\s*[:：]?\s*[¥￥]?\s*[\d,]+(?:\.\d{1,2})?/.test(l)).length;
+  const balanceLineCount = lines.filter((l) => BALANCE_DETECT_RE.test(normalizeNumericText(stripColorTags(l)))).length;
   if (balanceLineCount >= 2) return true;
   if (
     /交易明细|收支明细|流水打印|人民币元|小额普通|网上快捷支付/.test(fullText) &&
@@ -212,7 +212,7 @@ function parseBankStatementAmountFromSegment(seg: string): {
   explicitSign: '+' | '-' | null;
   colorHint: 'red' | 'green' | null;
 } | null {
-  if (/余额/.test(seg)) return null;
+  if (isExplicitBalanceToken(seg)) return null;
   const colorHint: 'red' | 'green' | null = /\[红\]/.test(seg)
     ? 'red'
     : /\[绿\]/.test(seg)
@@ -250,11 +250,43 @@ function parseBankStatementAmountFromSegment(seg: string): {
   return null;
 }
 
-function stripBalanceText(s: string): string {
+// Matches 余额 and common OCR misreads (余颜/余领/余颂/余颌/余額/余须/余顶/结余)
+const BALANCE_LABEL_SRC = '(?:活期|可用|当前|账户)?(?:余\\s*[额颜领颂颌額须顶]|结余|balance)';
+const BALANCE_STRIP_RE = new RegExp(
+  `${BALANCE_LABEL_SRC}\\s*(?:为|人民币|RMB|CNY)?\\s*[:：]?\\s*[¥￥]?\\s*[\\d,]+(?:\\.\\d{1,2})?\\s*元?`,
+  'gi'
+);
+const BALANCE_DETECT_RE = new RegExp(
+  `${BALANCE_LABEL_SRC}\\s*[:：]?\\s*[¥￥]?\\s*${AMOUNT_NUM}`,
+  'i'
+);
+const BALANCE_WORD_RE = new RegExp(BALANCE_LABEL_SRC, 'i');
+
+export function stripBalanceText(s: string): string {
   return s
-    .replace(/(?:活期|可用|当前|账户)?余额\s*(?:为|人民币|RMB)?\s*[:：]?\s*[¥￥]?\s*[\d,]+(?:\.\d{1,2})?\s*元?/gi, '')
+    .replace(BALANCE_STRIP_RE, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
+}
+
+function isExplicitBalanceToken(raw: string): boolean {
+  const t = normalizeNumericText(stripColorTags(raw || '')).trim();
+  if (!t) return false;
+  if (BALANCE_WORD_RE.test(t)) return true;
+  // Catch OCR garble like "余颜136,856.28" where 额 became another single CJK char
+  if (/^余[\u4e00-\u9fff]\s*[:：]?\s*[¥￥]?\s*\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?$/.test(t)) {
+    return true;
+  }
+  return false;
+}
+
+export function isBalanceLikeTitle(rawTitle: string): boolean {
+  const t = normalizeNumericText(stripColorTags(rawTitle || '')).trim();
+  if (!t) return true;
+  if (isExplicitBalanceToken(t)) return true;
+  // Pure numeric / currency text has no meaningful counterparty label
+  if (/^[¥￥+\-\d,.\s元]+$/.test(t)) return true;
+  return false;
 }
 
 function truncateByVisualChars(s: string, maxUnits = 10): string {
@@ -275,35 +307,49 @@ function simplifyUnitTitle(rawTitle: string): string {
     .replace(/^[-—:：\s]+/, '')
     .trim();
 
-  // Strip/simplify Chinese military & armed police prefixes per user request
-  if (/^中国人民武装警察部队/.test(t)) {
-    const rest = t.replace(/^中国人民武装警察部队/, '').trim();
+  // Strip/simplify Chinese military & armed police prefixes (tolerating common OCR typos like 武式武装)
+  if (/^中国?人民武[式装]*武装警察(?:部队)?/.test(t)) {
+    const rest = t.replace(/^中国?人民武[式装]*武装警察(?:部队)?/, '').trim();
     t = rest ? `武警${rest}` : '武警';
-  } else if (/^中国人民武装警察/.test(t)) {
-    const rest = t.replace(/^中国人民武装警察/, '').replace(/^部队/, '').trim();
+  } else if (/^中国?人民武装警察(?:部队)?/.test(t)) {
+    const rest = t.replace(/^中国?人民武装警察(?:部队)?/, '').trim();
     t = rest ? `武警${rest}` : '武警';
-  } else if (/^中国人民解放军/.test(t)) {
-    const rest = t.replace(/^中国人民解放军/, '').trim();
-    t = rest || '单位入账';
+  } else if (/^中国?人民解放军/.test(t)) {
+    const rest = t.replace(/^中国?人民解放军/, '').trim();
+    t = rest || '';
   }
 
   // Keep up to 10 Chinese characters (ASCII counts as half-width)
   return truncateByVisualChars(t, 10);
 }
 
-function cleanCounterpartyTitle(parts: string[], bankTag: string, category: string): string {
+export function sanitizeEntryTitle(rawTitle: string, category: string): string {
+  const fallback = (category || '其他支出').trim();
+  const raw = stripColorTags(rawTitle || '').trim();
+  if (!raw || isBalanceLikeTitle(raw)) return fallback;
+  const cleaned = stripBalanceText(raw);
+  if (!cleaned || isBalanceLikeTitle(cleaned)) return fallback;
+  const simplified = simplifyUnitTitle(cleaned);
+  return simplified || fallback;
+}
+
+function cleanCounterpartyTitle(parts: string[], _bankTag: string, category: string): string {
   const cleaned = parts
-    .map((p) => stripColorTags(p).trim())
+    .map((p) => stripBalanceText(stripColorTags(p)).trim())
     .filter((p) => p.length > 0)
     .filter((p) => !STATEMENT_NOISE_RE.test(p))
-    .filter((p) => !/^(?:余额|人民币|CNY|RMB)/i.test(p))
+    .filter((p) => !isBalanceLikeTitle(p))
+    .filter((p) => !/^(?:人民币|CNY|RMB)/i.test(p))
     .filter((p) => !/^[\d,.\s+-¥￥]+$/.test(p));
 
   const specific = cleaned.filter((p) => !CHANNEL_PREFIX_RE.test(p));
-  const picked = specific[specific.length - 1] || specific[0] || cleaned[cleaned.length - 1] || '';
-  const simplified = simplifyUnitTitle(picked);
-  if (simplified.length >= 1 && picked.trim().length >= 2) return simplified;
-  return bankTag ? `${bankTag}${category}` : category;
+  const picked = specific[specific.length - 1] || specific[0] || '';
+  if (!picked || picked.trim().length < 2) {
+    // Always show the expense/income category (e.g. 旅游出行 / 其他收入) instead of balance or channel noise
+    return category;
+  }
+  const simplified = sanitizeEntryTitle(picked, category);
+  return simplified || category;
 }
 
 function parseBankStatementScreenshot(
@@ -399,19 +445,24 @@ function parseBankStatementScreenshot(
     }
     if (workingSegs.length === 0) continue;
 
-    // Extract balance if present on any segment
+    // Extract balance internally for direction math & dedup (including OCR typos like 余颜), then strip it out completely
     let rowBalance: number | null = null;
     const nonBalanceSegs: string[] = [];
-    const balRe = new RegExp(`余额\\s*[:：]?\\s*[¥￥]?\\s*${AMOUNT_NUM}`);
     for (const seg of workingSegs) {
       const sc = normalizeNumericText(stripColorTags(seg));
-      const bm = sc.match(balRe);
+      const bm = sc.match(BALANCE_DETECT_RE);
       if (bm?.[1]) {
         const bVal = parseAmountNum(bm[1]);
         if (bVal > 0) rowBalance = bVal;
-        // Handle case where balance AND currency/amount got merged in one OCR token
-        const remainder = seg.replace(new RegExp(`余额\\s*[:：]?\\s*[¥￥]?\\s*${AMOUNT_NUM}`), '').trim();
-        if (remainder) nonBalanceSegs.push(remainder);
+        const remainder = stripBalanceText(sc);
+        if (remainder && !isBalanceLikeTitle(remainder)) nonBalanceSegs.push(remainder);
+      } else if (isExplicitBalanceToken(sc)) {
+        // Standalone balance token with stray OCR chars — never pass it to title/counterparty
+        const numMatch = sc.match(new RegExp(AMOUNT_NUM));
+        if (numMatch?.[1]) {
+          const bVal = parseAmountNum(numMatch[1]);
+          if (bVal > 0) rowBalance = bVal;
+        }
       } else {
         nonBalanceSegs.push(seg);
       }
@@ -639,8 +690,7 @@ export function parseNotificationsLocally(
     if (/验证码|动态码|登录密码|校验码|取件码/.test(seg)) continue;
 
     // Strip balance and card tail digits so regex always captures transaction amount
-    const cleaned = normalizeNumericText(seg)
-      .replace(/(?:活期|可用|当前|账户)?余额\s*(?:为|人民币|RMB)?\s*[:：]?\s*¥?￥?[\d,]+(?:\.\d{1,2})?\s*元?/gi, '')
+    const cleaned = stripBalanceText(normalizeNumericText(seg))
       .replace(/尾号\s*\d{4}/g, '');
 
     const amount = extractAmount(cleaned);
@@ -680,7 +730,7 @@ export function parseNotificationsLocally(
       type,
       amount,
       category,
-      title: title.slice(0, 80),
+      title: sanitizeEntryTitle(title, category).slice(0, 80),
       date,
       source,
       note: noteParts.join(' · ').slice(0, 300),
@@ -894,11 +944,11 @@ export function parseReceiptOrScreenshotText(
       type,
       amount,
       category,
-      title: title.slice(0, 80),
+      title: sanitizeEntryTitle(title, category).slice(0, 80),
       date,
       source,
-      note: noteParts.join(' · ').slice(0, 300),
-      rawText: lines.slice(0, 12).map(stripColorTags).join(' / ').slice(0, 600),
+      note: stripBalanceText(noteParts.join(' · ')).slice(0, 300),
+      rawText: stripBalanceText(lines.slice(0, 12).map(stripColorTags).join(' / ')).slice(0, 600),
       confidence,
       member,
       scope: 'public',

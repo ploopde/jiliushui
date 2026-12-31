@@ -6,6 +6,7 @@ import {
   TransactionRecord,
 } from '../types';
 import { FAMILY_TYPE_OPTIONS } from '../constants';
+import { sanitizeEntryTitle, stripBalanceText } from './localParser';
 
 const STORAGE_KEY = 'jialiushui_local_v1';
 const MODE_KEY = 'jialiushui_app_mode';
@@ -46,10 +47,21 @@ export function loadLocalDb(): LocalDatabase {
       };
     }
     const parsed = JSON.parse(raw) as Partial<LocalDatabase>;
+    const rawTx = Array.isArray(parsed.transactions) ? parsed.transactions : [];
+    const rawPend = Array.isArray(parsed.pendingItems) ? parsed.pendingItems : [];
     return {
       settings: parsed.settings ? { ...createDefaultLocalSettings(), ...parsed.settings } : createDefaultLocalSettings(),
-      transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
-      pendingItems: Array.isArray(parsed.pendingItems) ? parsed.pendingItems : [],
+      transactions: rawTx.map((t) => ({
+        ...t,
+        title: sanitizeEntryTitle(t.title, t.category),
+        note: stripBalanceText(t.note || ''),
+      })),
+      pendingItems: rawPend.map((p) => ({
+        ...p,
+        title: sanitizeEntryTitle(p.title, p.category),
+        note: stripBalanceText(p.note || ''),
+        rawText: stripBalanceText(p.rawText || ''),
+      })),
       recurring: Array.isArray(parsed.recurring) ? parsed.recurring : [],
       summaries: Array.isArray(parsed.summaries) ? parsed.summaries : [],
     };
@@ -88,6 +100,14 @@ export function setSavedAppMode(mode: 'local' | 'cloud' | null): void {
     else localStorage.setItem(MODE_KEY, mode);
   } catch {
     // ignore storage quota failures
+  }
+}
+
+export function hasExistingLocalDb(): boolean {
+  try {
+    return Boolean(localStorage.getItem(STORAGE_KEY));
+  } catch {
+    return false;
   }
 }
 
