@@ -490,7 +490,8 @@ export function HomeView({
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-[#16211C] truncate">{item.title}</p>
                   <p className="text-xs text-[#52615A] mt-0.5 truncate">
-                    {formatShortDate(item.date, true)} · {item.category} · {SOURCE_LABELS[item.source] || item.source}
+                    {formatShortDate(item.date, true)}
+                    {item.title !== item.category ? ` · ${item.category}` : ''} · {SOURCE_LABELS[item.source] || item.source}
                   </p>
                 </div>
                 <span

@@ -575,7 +575,9 @@ export function PendingInboxView({
     setBusyId(item.id);
     setParseError('');
     try {
-      await onConfirmItem(item, draftEdits[item.id] || {});
+      const edits = draftEdits[item.id] || {};
+      const finalCategory = edits.category || item.category;
+      await onConfirmItem(item, { ...edits, category: finalCategory, title: finalCategory });
       setDraftEdits((prev) => {
         const next = { ...prev };
         delete next[item.id];
@@ -1154,10 +1156,12 @@ export function PendingInboxView({
                       value={type}
                       onChange={(e) => {
                         const next = e.target.value as 'income' | 'expense';
+                        const nextCat = next === 'income' ? '工资薪金' : '买菜做饭';
                         setField(item.id, 'type', next);
-                        setField(item.id, 'category', next === 'income' ? '工资薪金' : '买菜做饭');
+                        setField(item.id, 'category', nextCat);
+                        setField(item.id, 'title', nextCat);
                       }}
-                      className="min-h-[38px] px-2 rounded-lg border border-[#E6EAE4] text-xs bg-white text-[#16211C]"
+                      className="min-h-[38px] px-2 rounded-lg border border-[#C3CEC4] text-xs bg-white text-[#16211C]"
                     >
                       <option value="expense">支出</option>
                       <option value="income">收入</option>
@@ -1168,29 +1172,26 @@ export function PendingInboxView({
                       min="0.01"
                       value={amount}
                       onChange={(e) => setField(item.id, 'amount', Number(e.target.value))}
-                      className="min-h-[38px] px-2.5 rounded-lg border border-[#E6EAE4] text-xs tabular-nums text-[#16211C]"
+                      className="min-h-[38px] px-2.5 rounded-lg border border-[#C3CEC4] text-xs tabular-nums text-[#16211C]"
                     />
                     <input
                       type="date"
                       value={date}
                       onChange={(e) => setField(item.id, 'date', e.target.value)}
-                      className="col-span-2 sm:col-span-1 min-h-[38px] px-2.5 rounded-lg border border-[#E6EAE4] text-xs tabular-nums text-[#16211C]"
+                      className="col-span-2 sm:col-span-1 min-h-[38px] px-2.5 rounded-lg border border-[#C3CEC4] text-xs tabular-nums text-[#16211C]"
                     />
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      maxLength={80}
-                      value={title}
-                      onChange={(e) => setField(item.id, 'title', e.target.value)}
-                      placeholder="事项名称"
-                      className="min-h-[38px] px-2.5 rounded-lg border border-[#E6EAE4] text-xs text-[#16211C]"
-                    />
                     <select
                       value={category}
-                      onChange={(e) => setField(item.id, 'category', e.target.value)}
-                      className="min-h-[38px] px-2 rounded-lg border border-[#E6EAE4] text-xs bg-white text-[#16211C]"
+                      onChange={(e) => {
+                        const nextCat = e.target.value;
+                        setField(item.id, 'category', nextCat);
+                        setField(item.id, 'title', nextCat);
+                      }}
+                      aria-label="选择收支类别"
+                      className="min-h-[38px] px-2 rounded-lg border border-[#C3CEC4] text-xs bg-white text-[#16211C] font-medium"
                     >
                       {catOptions.map((c) => (
                         <option key={c} value={c}>
@@ -1198,13 +1199,21 @@ export function PendingInboxView({
                         </option>
                       ))}
                     </select>
+                    <input
+                      type="text"
+                      readOnly
+                      value={title || category}
+                      aria-label="事项说明"
+                      placeholder="随类别同步"
+                      className="min-h-[38px] px-2.5 rounded-lg border border-[#C3CEC4] bg-[#F2F6F1] text-xs font-semibold text-[#16211C] cursor-default"
+                    />
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
                     <select
                       value={member}
                       onChange={(e) => setField(item.id, 'member', e.target.value)}
-                      className="min-h-[38px] px-2 rounded-lg border border-[#E6EAE4] text-xs bg-white text-[#16211C]"
+                      className="min-h-[38px] px-2 rounded-lg border border-[#C3CEC4] text-xs bg-white text-[#16211C]"
                     >
                       {settings.members.map((m) => (
                         <option key={m} value={m}>
@@ -1215,7 +1224,7 @@ export function PendingInboxView({
                     <select
                       value={scope}
                       onChange={(e) => setField(item.id, 'scope', e.target.value as LedgerScope)}
-                      className="min-h-[38px] px-2 rounded-lg border border-[#E6EAE4] text-xs bg-white text-[#16211C]"
+                      className="min-h-[38px] px-2 rounded-lg border border-[#C3CEC4] text-xs bg-white text-[#16211C]"
                     >
                       <option value="public">家庭共同</option>
                       <option value="private">个人自用</option>
@@ -1227,8 +1236,8 @@ export function PendingInboxView({
                     maxLength={300}
                     value={note}
                     onChange={(e) => setField(item.id, 'note', e.target.value)}
-                    placeholder="核实备注（可选）"
-                    className="w-full min-h-[38px] px-2.5 rounded-lg border border-[#E6EAE4] text-xs text-[#16211C]"
+                    placeholder="备注 / 具体说明（如：菜市场买排骨、商户名称）"
+                    className="w-full min-h-[38px] px-2.5 rounded-lg border border-[#C3CEC4] text-xs text-[#16211C]"
                   />
 
                   <div className="flex items-center gap-2 pt-1">

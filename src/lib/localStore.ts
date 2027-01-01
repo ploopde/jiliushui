@@ -76,6 +76,40 @@ export function createDefaultLocalSettings(): HouseholdSettings {
   };
 }
 
+const BANK_CATEGORY_PREFIX_RE =
+  /^(?:工商银行|建设银行|农业银行|中国银行|招商银行|交通银行|邮储银行|邮政储蓄|兴业银行|浦发银行|民生银行|光大银行|中信银行|平安银行|华夏银行|广发银行|北京银行|上海银行|宁波银行|江苏银行|南京银行|微众银行|网商银行|农商行|工行|建行|农行|中行|招行|交行|邮储)(.+)$/;
+
+/**
+ * Keeps 事项说明 (title) strictly equal to the category while migrating any useful
+ * legacy title text (e.g. "菜市场买排骨" or "永辉超市") into 备注 (note) without duplication.
+ */
+export function mergeLegacyTitleIntoNote(
+  rawTitle: string | undefined,
+  category: string,
+  existingNote: string | undefined
+): string {
+  const cleanNote = stripBalanceText(existingNote || '').trim();
+  const safeCategory = (category || '').trim();
+  const trimmedTitle = stripBalanceText(rawTitle || '').trim();
+  if (!trimmedTitle || trimmedTitle === safeCategory || isOcrNoiseText(trimmedTitle)) {
+    return cleanNote;
+  }
+
+  // Handle legacy "${bank}${category}" titles (e.g. "中国银行其他收入")
+  const bankMatch = trimmedTitle.match(BANK_CATEGORY_PREFIX_RE);
+  if (bankMatch && bankMatch[1].trim() === safeCategory) {
+    const bankOnly = trimmedTitle.slice(0, trimmedTitle.length - safeCategory.length).trim();
+    if (!bankOnly || cleanNote.includes(bankOnly)) return cleanNote;
+    return [bankOnly, cleanNote].filter(Boolean).join(' · ').slice(0, 300);
+  }
+
+  const useful = extractUsefulDetailText([trimmedTitle]);
+  if (!useful || useful === safeCategory || cleanNote.includes(useful)) {
+    return cleanNote;
+  }
+  return [useful, cleanNote].filter(Boolean).join(' · ').slice(0, 300);
+}
+
 export function loadLocalDb(): LocalDatabase {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -93,39 +127,21 @@ export function loadLocalDb(): LocalDatabase {
     const rawPend = Array.isArray(parsed.pendingItems) ? parsed.pendingItems : [];
     const refToday = todayIso();
     const normalizeRecord = <
-      T extends { title: string; category: string; date: string; note?: string; source?: string }
+      T extends { title: string; category: string; date: string; note?: string; source?: string; type?: string }
     >(
       item: T
     ): T => {
-      const cleanNote = stripBalanceText(item.note || '');
+      const safeCategory =
+        (item.category || '').trim() || (item.type === 'income' ? '其他收入' : '其他支出');
       const fixedDate = repairCrossYearDate(item.date, item.source, refToday);
-      const isScreenshot =
-        item.source === 'receipt' ||
-        /截图识别/.test(cleanNote) ||
-        (item.source === 'bank' && isOcrNoiseText(item.title));
-
-      if (isScreenshot) {
-        const useful =
-          item.title && item.title !== item.category
-            ? extractUsefulDetailText([item.title])
-            : '';
-        const mergedNote =
-          useful && useful !== item.category && !cleanNote.includes(useful)
-            ? [cleanNote, useful].filter(Boolean).join(' · ')
-            : cleanNote;
-        return {
-          ...item,
-          date: fixedDate,
-          title: item.category || sanitizeEntryTitle(item.title, item.category),
-          note: mergedNote,
-        };
-      }
+      const mergedNote = mergeLegacyTitleIntoNote(item.title, safeCategory, item.note);
 
       return {
         ...item,
         date: fixedDate,
-        title: sanitizeEntryTitle(item.title, item.category),
-        note: cleanNote,
+        category: safeCategory,
+        title: safeCategory,
+        note: mergedNote,
       };
     };
 

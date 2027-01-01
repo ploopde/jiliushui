@@ -648,8 +648,12 @@ export function TransactionListView({
 
                             <div className="mt-1 flex items-center justify-between gap-2">
                               <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[#5F6C66] min-w-0">
-                                <span>{item.category}</span>
-                                <span aria-hidden="true">·</span>
+                                {item.title !== item.category && (
+                                  <>
+                                    <span>{item.category}</span>
+                                    <span aria-hidden="true">·</span>
+                                  </>
+                                )}
                                 <span>{item.member}</span>
                                 <span aria-hidden="true">·</span>
                                 <span>{item.scope === 'public' ? '家庭共同' : '个人自用'}</span>

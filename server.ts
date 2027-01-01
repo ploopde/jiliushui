@@ -198,14 +198,21 @@ async function createApp() {
           const conf = Number(row.confidence);
           const confidence = Number.isFinite(conf) ? Math.max(0, Math.min(1, Math.round(conf * 100) / 100)) : 0.85;
           const memberCandidate = typeof row.memberSuggestion === 'string' ? row.memberSuggestion.trim() : '';
+          const category = normalizeCategory(type, row.category);
+          const rawTitle = String(row.title || '').trim();
+          const rawNote = String(row.note || '').trim();
+          const mergedNote =
+            rawTitle && rawTitle !== category && !rawNote.includes(rawTitle)
+              ? [rawTitle, rawNote].filter(Boolean).join(' · ')
+              : rawNote;
           return {
             type,
             amount,
-            category: normalizeCategory(type, row.category),
-            title: String(row.title || '待核实账单').trim().slice(0, 80) || '待核实账单',
+            category,
+            title: category,
             date: normalizeDate(row.date, today),
             source: imageBase64 && !text ? 'receipt' : normalizeSource(row.source),
-            note: String(row.note || '').trim().slice(0, 300),
+            note: mergedNote.slice(0, 300),
             rawText: String(row.rawText || text.slice(0, 120)).trim().slice(0, 600),
             confidence,
             member: allowedMembers.includes(memberCandidate) ? memberCandidate : allowedMembers[0] || '公账',

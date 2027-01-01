@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.6.2';
-export const APP_VERSION_CODE = 10602;
-export const APP_SEMVER = '1.6.2';
+export const APP_VERSION = 'v1.6.3';
+export const APP_VERSION_CODE = 10603;
+export const APP_SEMVER = '1.6.3';
 export const APP_BUILD_DATE = '2027-01-01';
 
 export interface VersionEntry {
@@ -11,6 +11,16 @@ export interface VersionEntry {
 }
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.6.3',
+    date: '2027-01-01',
+    title: '“事项说明”全流程自动跟随收支类别，具体内容统一放入“备注”',
+    notes: [
+      '修改或新增账目时，点击任意收入/支出类别（如“咨询讲课收入”），“事项说明”会自动同步为该类别名称，无需手动修改，并设为只读防止与统计类别不一致',
+      '自动记账（短信/动账/微信红包）与“待核实队列”切换类别时同样自动将“事项说明”设为类别名，具体商户、银行名与说明（如“菜市场买排骨”）统一放进“备注”',
+      '打开新版时自动整理本机已存旧记录：如“中国银行其他收入”自动规范为“其他收入”，原有手写说明自动保留到“备注”，确保流水列表与统计分析归类 100% 统一；同时调整“咨询讲课收入”标签字号不再显示省略号',
+    ],
+  },
   {
     version: 'v1.6.2',
     date: '2027-01-01',

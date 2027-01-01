@@ -857,7 +857,11 @@ export function parseNotificationsLocally(
     const bankTag = detectBankTag(seg);
     const category = detectCategory(type, cleaned);
     const date = extractDate(seg, fallbackDate);
-    const title = extractTitle(cleaned, category, bankTag);
+    const detail = extractTitle(cleaned, category, bankTag);
+    const usefulDetail =
+      detail && detail !== category && detail !== `${bankTag}${category}`
+        ? detail
+        : '';
 
     let member = members[0] || '公账';
     for (const m of members) {
@@ -880,16 +884,19 @@ export function parseNotificationsLocally(
     else if (source === 'wechat') noteParts.push(/红包/.test(seg) ? '微信红包/钱包通知' : '微信支付通知');
     else if (source === 'alipay') noteParts.push('支付宝通知');
     else noteParts.push('短信通知');
+    if (usefulDetail && !noteParts.some((p) => p.includes(usefulDetail))) {
+      noteParts.push(usefulDetail);
+    }
     noteParts.push('自动识别，请核实');
 
     drafts.push({
       type,
       amount,
       category,
-      title: sanitizeEntryTitle(title, category).slice(0, 80),
+      title: category.slice(0, 80),
       date,
       source,
-      note: noteParts.join(' · ').slice(0, 300),
+      note: stripBalanceText(noteParts.join(' · ')).slice(0, 300),
       rawText: stripBalanceText(seg).slice(0, 600),
       confidence,
       member,

@@ -3,6 +3,7 @@ import { Trash2, X } from 'lucide-react';
 import { EntryType, LedgerScope, TransactionRecord } from '../types';
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '../constants';
 import { todayIso } from '../lib/format';
+import { mergeLegacyTitleIntoNote } from '../lib/localStore';
 import { CategoryIcon } from './CategoryIcon';
 
 interface LedgerEntrySheetProps {
@@ -62,17 +63,18 @@ export function LedgerEntrySheet({
       setType(editing.type);
       setAmount(String(editing.amount));
       setCategory(editing.category);
-      setTitle(editing.title);
+      setTitle(editing.category);
       setDate(editing.date);
       setMember(editing.member);
       setScope(editing.scope);
       setLedger(editing.ledger);
-      setNote(editing.note);
+      setNote(mergeLegacyTitleIntoNote(editing.title, editing.category, editing.note));
     } else {
+      const initialCat = quickExpenseCats[0] || '买菜做饭';
       setType('expense');
       setAmount('');
-      setCategory(quickExpenseCats[0] || '买菜做饭');
-      setTitle('');
+      setCategory(initialCat);
+      setTitle(initialCat);
       setDate(todayIso());
       setMember(members[0] || '公账');
       setScope('public');
@@ -89,9 +91,19 @@ export function LedgerEntrySheet({
     setType(next);
     if (next === 'income' && !INCOME_CATEGORIES.includes(category as (typeof INCOME_CATEGORIES)[number])) {
       setCategory('工资薪金');
+      setTitle('工资薪金');
     } else if (next === 'expense' && !EXPENSE_CATEGORIES.includes(category as (typeof EXPENSE_CATEGORIES)[number])) {
-      setCategory(quickExpenseCats[0] || '买菜做饭');
+      const nextCat = quickExpenseCats[0] || '买菜做饭';
+      setCategory(nextCat);
+      setTitle(nextCat);
+    } else {
+      setTitle(category);
     }
+  };
+
+  const handleSelectCategory = (cat: string) => {
+    setCategory(cat);
+    setTitle(cat);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -102,7 +114,6 @@ export function LedgerEntrySheet({
       setError('请输入大于 0 的有效金额。');
       return;
     }
-    const cleanTitle = title.trim() || category;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       setError('请选择有效的日期。');
       return;
@@ -114,7 +125,8 @@ export function LedgerEntrySheet({
         type,
         amount: Math.round(num * 100) / 100,
         category,
-        title: cleanTitle.slice(0, 80),
+        // 事项说明 strictly matches the selected category so list & analytics always stay consistent
+        title: category.slice(0, 80),
         date,
         member: (member || members[0] || '公账').slice(0, 30),
         scope,
@@ -242,17 +254,17 @@ export function LedgerEntrySheet({
                   <button
                     key={cat}
                     type="button"
-                    onClick={() => setCategory(cat)}
-                    className={`py-2 px-1 rounded-2xl flex flex-col items-center gap-1 border transition-all cursor-pointer ${
+                    onClick={() => handleSelectCategory(cat)}
+                    className={`py-2 px-0.5 rounded-2xl flex flex-col items-center gap-1 border transition-all cursor-pointer ${
                       active
                         ? type === 'income'
-                          ? 'bg-[#E9F4EE] border-[#1B6B50]'
-                          : 'bg-[#FEF6EC] border-[#B45309]'
+                          ? 'bg-[#E3F3EA] border-[#1B6B50]'
+                          : 'bg-[#FEF3DF] border-[#B45309]'
                         : 'bg-white border-transparent hover:bg-[#F5F7F4]'
                     }`}
                   >
                     <CategoryIcon category={cat} size="sm" />
-                    <span className="text-[11px] font-medium text-[#16211C] whitespace-nowrap truncate max-w-full">
+                    <span className="text-[10.5px] leading-tight tracking-tight font-medium text-[#16211C] text-center whitespace-nowrap">
                       {cat}
                     </span>
                   </button>
@@ -263,15 +275,18 @@ export function LedgerEntrySheet({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-[#5F6C66] mb-1.5">事项说明</label>
+              <label className="block text-xs font-medium text-[#52615A] mb-1.5">
+                事项说明（随类别自动同步）
+              </label>
               <input
                 type="text"
-                maxLength={80}
-                placeholder="例如：菜市场买排骨、上班地铁"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-[#DCE2DA] focus:border-[#1B6B50] outline-none text-sm text-[#16211C]"
+                readOnly
+                value={title || category}
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-[#C3CEC4] bg-[#F2F6F1] outline-none text-sm font-semibold text-[#16211C] cursor-default"
               />
+              <p className="mt-1 text-[11px] text-[#52615A]">
+                点击上方类别会自动切换；具体内容（如菜市场买排骨）请填在下方“备注”
+              </p>
             </div>
             <div>
               <label className="block text-xs font-medium text-[#5F6C66] mb-1.5">日期</label>
@@ -333,16 +348,16 @@ export function LedgerEntrySheet({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[#5F6C66] mb-1.5">
-              备注（可选，最多 300 字）
+            <label className="block text-xs font-medium text-[#52615A] mb-1.5">
+              备注 / 具体说明（可选，最多 300 字）
             </label>
             <textarea
               rows={2}
               maxLength={300}
-              placeholder="比如：给爸妈带的草莓、表哥结婚随礼、物业费含车位..."
+              placeholder="比如：菜市场买排骨、上班地铁、中国银行入账、表哥结婚随礼..."
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-[#DCE2DA] focus:border-[#1B6B50] outline-none text-sm text-[#16211C] resize-none"
+              className="w-full px-3 py-2.5 rounded-xl border border-[#C3CEC4] focus:border-[#1B6B50] outline-none text-sm text-[#16211C] resize-none"
             />
           </div>
 
