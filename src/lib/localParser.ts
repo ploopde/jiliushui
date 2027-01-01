@@ -54,10 +54,16 @@ function detectType(line: string): 'income' | 'expense' {
   if (/(?:^|[\s,;:：])-\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?(?![-\d])/.test(line)) {
     return 'expense';
   }
-  if (
-    /入账|工资|薪资|收入|收款|转入|到账|退税|报销|返现|分红|利息|收钱码|退款|代发|讲课|课酬|授课|咨询费|讲座|专家费|评审费|稿费|顾问费/.test(line) &&
-    !/自动扣款|消费|支出|扣款|付款|转出|还款|取现/.test(line)
-  ) {
+  // Explicitly distinguish sending vs receiving WeChat/Alipay red packets
+  const isSendingRedPacket = /(?:发红包|发出红包|发送红包|给.{0,8}发.{0,4}红包|红包付款|支付.{0,4}红包)/.test(line);
+  if (isSendingRedPacket) return 'expense';
+
+  const hasExpenseVerb = /(?:自动扣款|消费|支出|扣款|扣费|付款|转出|还款|取现|汇出|已支付)/.test(line);
+  const hasIncomeVerb =
+    /(?:入账|工资|薪资|收入|收款|转入|到账|退税|报销|返现|分红|利息|收钱码|收款助手|退款|退回|退还|代发|存入|已存入零钱|存入零钱|零钱入账|汇入|汇款来账|来账|转来|贷记|收到|已收款|已领取|领了|收益|讲课|课酬|授课|咨询费|讲座|专家费|评审费|稿费|顾问费)/.test(
+      line
+    );
+  if (hasIncomeVerb && !hasExpenseVerb) {
     return 'income';
   }
   return 'expense';
@@ -68,10 +74,10 @@ function detectCategory(type: 'income' | 'expense', line: string): string {
     if (/工资|薪资|月薪|发薪|代发|绩效|奖金|年终奖/.test(line)) return '工资薪金';
     if (/咨询|讲课|授课|课酬|讲座|专家费|评审费|顾问费|培训费|稿费/.test(line)) return '咨询讲课收入';
     if (/房租|租金/.test(line)) return '租金收入';
-    if (/礼金|红包|随礼/.test(line)) return '人情礼金';
-    if (/报销|补贴|退税|退款|返现/.test(line)) return '补贴报销';
-    if (/理财|分红|利息|基金|余额宝|收益/.test(line)) return '投资理财';
-    if (/副业|兼职|经营|货款|收钱码/.test(line)) return '经营副业';
+    if (/礼金|红包|随礼|已存入零钱|微信红包/.test(line)) return '人情礼金';
+    if (/报销|补贴|退税|退款|退回|退还|返现/.test(line)) return '补贴报销';
+    if (/理财|分红|利息|基金|余额宝|零钱通|收益/.test(line)) return '投资理财';
+    if (/副业|兼职|经营|货款|收钱码|收款助手/.test(line)) return '经营副业';
     return '其他收入';
   }
   if (/超市|买菜|生鲜|菜场|菜市|水果|盒马|永辉|山姆|大润发|物美|多多买菜|美团优选|叮咚|朴朴|蔬菜|猪肉|排骨/.test(line))
@@ -100,7 +106,7 @@ function extractAmount(rawLine: string): number {
   const withoutDates = line.replace(/\b\d{4}[-/年.]\d{1,2}[-/月.]\d{1,2}日?\b/g, ' ');
   const patterns = [
     new RegExp(
-      `(?:人民币|交易金额|金额|消费|扣款|支出|入账|到账|转入|转出|转账|支付|实付|付款|收款|代扣|CNY|RMB|¥|￥)\\s*[:：]?\\s*[+-]?\\s*${AMOUNT_NUM}`,
+      `(?:人民币|交易金额|金额|消费|扣款|支出|入账|到账|转入|转出|转账|支付|实付|付款|收款|代扣|收入|存入|已存入零钱|存入零钱|零钱入账|零钱|汇入|汇款|来账|转来|收到|红包|领取|收益|贷记|退回|退还|CNY|RMB|¥|￥)\\s*[:：]?\\s*[+-]?\\s*${AMOUNT_NUM}`,
       'i'
     ),
     new RegExp(`${AMOUNT_NUM}\\s*元`),
@@ -211,6 +217,9 @@ function extractOrderNumber(lines: string[], rawText: string): { full: string; t
 }
 
 function extractTitle(line: string, category: string, bankTag: string): string {
+  if (/微信红包|收到.{0,8}红包|已存入零钱|存入零钱/.test(line)) {
+    return /红包/.test(line) ? '微信红包' : '微信零钱';
+  }
   const summaryMatch = line.match(/(?:摘要|对方户名|商户|商品|交易对方|备注)[：:]\s*([^\s，。；;、|]{2,22})/);
   if (summaryMatch?.[1]) return summaryMatch[1].slice(0, 24);
 
@@ -832,7 +841,7 @@ export function parseNotificationsLocally(
     const cardTailMatch = seg.match(/尾号\s*(\d{4})/);
     const noteParts: string[] = [];
     if (bankTag) noteParts.push(bankTag + (cardTailMatch ? `(${cardTailMatch[1]})` : ''));
-    else if (source === 'wechat') noteParts.push('微信支付通知');
+    else if (source === 'wechat') noteParts.push(/红包/.test(seg) ? '微信红包/钱包通知' : '微信支付通知');
     else if (source === 'alipay') noteParts.push('支付宝通知');
     else noteParts.push('短信通知');
     noteParts.push('自动识别，请核实');

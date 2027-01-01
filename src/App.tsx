@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import {
@@ -74,6 +74,14 @@ import {
   saveAAGroups,
 } from './lib/aaSettlement';
 import { APP_VERSION } from './version';
+import {
+  isNativeAndroid,
+  loadAutoCapturePrefs,
+  pullNativeCapturedEvents,
+  saveAutoCapturePrefs,
+} from './lib/autoCaptureBridge';
+import { parseNotificationsLocally } from './lib/localParser';
+import { deduplicateDrafts } from './lib/dedup';
 
 function makeDefaultSettings(uid: string): HouseholdSettings {
   const preset = FAMILY_TYPE_OPTIONS[0];
@@ -187,6 +195,124 @@ function LedgerApp() {
     setPendingItems(localDb.pendingItems.filter((p) => p.status === 'pending'));
     setRecurring(localDb.recurring);
     setSummaries(localDb.summaries);
+  }, [localMode]);
+
+  // Global background auto-sync on Android APK: pulls bank SMS inbox + queued notifications on open & resume
+  const pendingRef = useRef<PendingItemRecord[]>(pendingItems);
+  const txRef = useRef<TransactionRecord[]>(transactions);
+  const settingsRef = useRef<HouseholdSettings | null>(settings);
+  const globalSyncBusyRef = useRef(false);
+  useEffect(() => {
+    pendingRef.current = pendingItems;
+  }, [pendingItems]);
+  useEffect(() => {
+    txRef.current = transactions;
+  }, [transactions]);
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+
+  useEffect(() => {
+    if (!localMode || !isNativeAndroid()) return;
+
+    const runGlobalSync = async () => {
+      if (globalSyncBusyRef.current) return;
+      const curSettings = settingsRef.current;
+      if (!curSettings) return;
+      globalSyncBusyRef.current = true;
+      try {
+        const events = await pullNativeCapturedEvents();
+        if (events.length === 0) return;
+        const prefs = loadAutoCapturePrefs();
+        const allowed = events.filter((e) => {
+          if (e.source === 'wechat' && !prefs.wechatEnabled) return false;
+          if (e.source === 'alipay' && !prefs.alipayEnabled) return false;
+          if (e.source === 'sms' && !prefs.smsEnabled) return false;
+          if (e.source === 'bank' && !prefs.bankEnabled) return false;
+          return true;
+        });
+        const drafts = allowed.flatMap((ev) =>
+          parseNotificationsLocally(
+            `${ev.title ? `${ev.title} ` : ''}${ev.text}`,
+            curSettings.members,
+            curSettings.ledgers[0] || '日常家庭账',
+            ev.source
+          )
+        );
+        saveAutoCapturePrefs({
+          ...prefs,
+          lastSyncedAt: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }),
+        });
+        if (drafts.length === 0) return;
+        const { unique } = deduplicateDrafts(drafts, pendingRef.current, txRef.current);
+        if (unique.length === 0) return;
+        const clean = unique.map(({ _dedupKey: _drop, ...rest }) => rest);
+
+        if (prefs.autoPostHighConfidence) {
+          const high = clean.filter((d) => d.confidence >= 0.9);
+          const low = clean.filter((d) => d.confidence < 0.9);
+          if (high.length > 0) {
+            const txRows: TransactionRecord[] = high.map((item) => ({
+              id: makeLocalId('tx'),
+              ownerId: 'local_device',
+              type: item.type,
+              amount: Math.round(Math.max(0.01, Number(item.amount) || 0.01) * 100) / 100,
+              category: item.category.slice(0, 30),
+              title: (item.title || item.category).slice(0, 80),
+              date: /^\d{4}-\d{2}-\d{2}$/.test(item.date) ? item.date : todayIso(),
+              member: item.member.slice(0, 30),
+              scope: item.scope,
+              ledger: item.ledger.slice(0, 30),
+              source: item.source,
+              note: (item.note || '').slice(0, 300),
+            }));
+            setTransactions((prev) => [...txRows, ...prev]);
+          }
+          if (low.length > 0) {
+            const pendRows: PendingItemRecord[] = low.map((item) => ({
+              id: makeLocalId('pend'),
+              ownerId: 'local_device',
+              ...item,
+              status: 'pending',
+            }));
+            setPendingItems((prev) => [...pendRows, ...prev]);
+          }
+          showToast(
+            high.length > 0
+              ? `已自动记入 ${high.length} 笔新账单${low.length > 0 ? `，${low.length} 笔待核实` : ''}`
+              : `捕获 ${low.length} 笔新账单待核实`
+          );
+        } else {
+          const pendRows: PendingItemRecord[] = clean.map((item) => ({
+            id: makeLocalId('pend'),
+            ownerId: 'local_device',
+            ...item,
+            status: 'pending',
+          }));
+          setPendingItems((prev) => [...pendRows, ...prev]);
+          showToast(`自动捕获 ${pendRows.length} 笔新账单，点击待核实确认`);
+        }
+      } finally {
+        globalSyncBusyRef.current = false;
+      }
+    };
+
+    const initTimer = window.setTimeout(runGlobalSync, 700);
+    const onResume = () => {
+      if (document.visibilityState === 'visible') runGlobalSync();
+    };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('focus', onResume);
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === 'visible') runGlobalSync();
+    }, 10000);
+
+    return () => {
+      window.clearTimeout(initTimer);
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('focus', onResume);
+      window.clearInterval(poll);
+    };
   }, [localMode]);
 
   // Apply large-text accessibility toggle on <html>

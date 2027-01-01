@@ -11,6 +11,14 @@ export interface CapturedRawEvent {
   timestamp: number;
 }
 
+export interface DiagnosticEntry {
+  source: 'wechat' | 'alipay' | 'sms' | 'bank';
+  appLabel: string;
+  status: string;
+  preview: string;
+  timestamp: number;
+}
+
 export interface AutoCaptureStatus {
   supported: boolean;
   notificationListenerEnabled: boolean;
@@ -21,6 +29,7 @@ export interface AutoCaptureStatus {
   dedupCount: number;
   lastCapturedLabel: string;
   lastCapturedTime: number;
+  diagLog: DiagnosticEntry[];
 }
 
 export interface AutoCapturePrefs {
@@ -44,6 +53,12 @@ interface AutoCapturePluginInterface {
     dedupCount: number;
     lastCapturedLabel: string;
     lastCapturedTime: number;
+    diagLog?: DiagnosticEntry[];
+  }>;
+  scanRecentSms(options?: { days?: number; forceRescan?: boolean }): Promise<{
+    scanned: number;
+    captured: number;
+    queuedCount: number;
   }>;
   openNotificationSettings(): Promise<void>;
   openAppDetailsSettings(): Promise<void>;
@@ -117,6 +132,7 @@ export async function getAutoCaptureStatus(): Promise<AutoCaptureStatus> {
       dedupCount: 0,
       lastCapturedLabel: '',
       lastCapturedTime: 0,
+      diagLog: [],
     };
   }
   try {
@@ -131,6 +147,7 @@ export async function getAutoCaptureStatus(): Promise<AutoCaptureStatus> {
       dedupCount: Number(status.dedupCount || 0),
       lastCapturedLabel: String(status.lastCapturedLabel || ''),
       lastCapturedTime: Number(status.lastCapturedTime || 0),
+      diagLog: Array.isArray(status.diagLog) ? status.diagLog : [],
     };
   } catch {
     return {
@@ -143,7 +160,25 @@ export async function getAutoCaptureStatus(): Promise<AutoCaptureStatus> {
       dedupCount: 0,
       lastCapturedLabel: '',
       lastCapturedTime: 0,
+      diagLog: [],
     };
+  }
+}
+
+export async function scanNativeRecentSms(
+  days = 3,
+  forceRescan = false
+): Promise<{ scanned: number; captured: number; queuedCount: number }> {
+  if (!isNativeAndroid()) return { scanned: 0, captured: 0, queuedCount: 0 };
+  try {
+    const res = await NativeAutoCapture.scanRecentSms({ days, forceRescan });
+    return {
+      scanned: Number(res?.scanned || 0),
+      captured: Number(res?.captured || 0),
+      queuedCount: Number(res?.queuedCount || 0),
+    };
+  } catch {
+    return { scanned: 0, captured: 0, queuedCount: 0 };
   }
 }
 

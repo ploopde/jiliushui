@@ -4,6 +4,7 @@ import android.Manifest;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -57,7 +58,6 @@ public class AutoCapturePlugin extends Plugin {
 
     private String detectTextColorTag(Bitmap bitmap, Rect box, String text) {
         if (bitmap == null || box == null || text == null) return "";
-        // Only inspect color on tokens that actually contain digits (amounts)
         if (!text.matches(".*\\d.*")) return "";
         int w = bitmap.getWidth();
         int h = bitmap.getHeight();
@@ -80,7 +80,7 @@ public class AutoCapturePlugin extends Plugin {
                 int b = Color.blue(pixel);
                 int max = Math.max(r, Math.max(g, b));
                 int min = Math.min(r, Math.min(g, b));
-                if (max - min < 26) continue; // skip white/gray/black
+                if (max - min < 26) continue;
                 if (r > g + 26 && r > b + 26 && r > 110) {
                     redHits++;
                 } else if (g > r + 16 && g > b + 6 && g > 80) {
@@ -109,17 +109,113 @@ public class AutoCapturePlugin extends Plugin {
                 == PackageManager.PERMISSION_GRANTED;
     }
 
+    private boolean isReadSmsGranted() {
+        return ContextCompat.checkSelfPermission(getContext(), Manifest.permission.READ_SMS)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /**
+     * Fallback inbox scan to recover bank SMS missed when OEM battery savers or RCS throttled SMS_RECEIVED.
+     * Tracks scanned SMS IDs so each message is only queued once unless forceRescan is true.
+     */
+    private int[] scanRecentBankSmsInternal(int lookbackDays, boolean forceRescan) {
+        int scanned = 0;
+        int captured = 0;
+        if (!isReadSmsGranted()) return new int[]{0, 0};
+
+        long now = System.currentTimeMillis();
+        long safeDays = Math.max(1, Math.min(30, lookbackDays));
+        long lastTs = CaptureStore.getLastSmsScanTs(getContext());
+        long defaultStart = now - safeDays * 24L * 60L * 60L * 1000L;
+        long sinceTs = forceRescan
+                ? defaultStart
+                : (lastTs > 0L ? Math.max(defaultStart, lastTs - 5L * 60L * 1000L) : defaultStart);
+
+        Cursor cursor = null;
+        try {
+            Uri uri = Uri.parse("content://sms/inbox");
+            String[] projection = new String[]{"_id", "address", "body", "date"};
+            String selection = "date >= ?";
+            String[] args = new String[]{String.valueOf(sinceTs)};
+            cursor = getContext().getContentResolver().query(uri, projection, selection, args, "date DESC");
+            if (cursor != null) {
+                int idIdx = cursor.getColumnIndexOrThrow("_id");
+                int addrIdx = cursor.getColumnIndexOrThrow("address");
+                int bodyIdx = cursor.getColumnIndexOrThrow("body");
+                int dateIdx = cursor.getColumnIndexOrThrow("date");
+
+                int count = 0;
+                while (cursor.moveToNext() && count < 120) {
+                    count++;
+                    String smsId = cursor.getString(idIdx);
+                    String address = cursor.getString(addrIdx);
+                    String body = cursor.getString(bodyIdx);
+                    long dateMs = cursor.getLong(dateIdx);
+                    if (body == null || body.trim().isEmpty()) continue;
+
+                    if (!forceRescan && CaptureStore.hasScannedSmsId(getContext(), smsId)) {
+                        continue;
+                    }
+                    scanned++;
+                    CaptureStore.markScannedSmsId(getContext(), smsId);
+
+                    String cleanBody = body.trim();
+                    if (CaptureStore.looksFinancial(cleanBody)) {
+                        boolean added = CaptureStore.append(
+                                getContext(),
+                                "sms.inbox",
+                                "银行短信",
+                                "sms",
+                                address == null ? "" : address,
+                                cleanBody,
+                                dateMs
+                        );
+                        if (added) captured++;
+                    } else if (CaptureStore.hasFinancialHint(cleanBody)) {
+                        CaptureStore.recordDiag(getContext(), "sms", "银行短信", "未含金额", cleanBody);
+                    }
+                }
+            }
+            CaptureStore.setLastSmsScanTs(getContext(), now);
+        } catch (Exception ignored) {
+        } finally {
+            if (cursor != null) {
+                try { cursor.close(); } catch (Exception ignored) {}
+            }
+        }
+        return new int[]{scanned, captured};
+    }
+
     @PluginMethod
     public void getStatus(PluginCall call) {
         JSObject ret = new JSObject();
         ret.put("notificationListenerEnabled", isNotificationListenerEnabled());
         ret.put("serviceConnected", CaptureStore.isServiceConnected(getContext()));
-        ret.put("smsPermissionGranted", isSmsGranted());
+        ret.put("smsPermissionGranted", isSmsGranted() || isReadSmsGranted());
         ret.put("queuedCount", CaptureStore.readAll(getContext()).length());
         ret.put("seenCount", CaptureStore.getSeenCount(getContext()));
         ret.put("dedupCount", CaptureStore.getDedupCount(getContext()));
         ret.put("lastCapturedLabel", CaptureStore.getLastCapturedLabel(getContext()));
         ret.put("lastCapturedTime", CaptureStore.getLastCapturedTime(getContext()));
+
+        JSONArray diagRaw = CaptureStore.readDiagLog(getContext());
+        JSArray diagArr = new JSArray();
+        for (int i = diagRaw.length() - 1; i >= 0; i--) {
+            try { diagArr.put(diagRaw.getJSONObject(i)); } catch (Exception ignored) {}
+        }
+        ret.put("diagLog", diagArr);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void scanRecentSms(PluginCall call) {
+        int days = call.getInt("days", 3);
+        boolean forceRescan = Boolean.TRUE.equals(call.getBoolean("forceRescan", false));
+        int[] res = scanRecentBankSmsInternal(days, forceRescan);
+        JSObject ret = new JSObject();
+        ret.put("scanned", res[0]);
+        ret.put("captured", res[1]);
+        ret.put("queuedCount", CaptureStore.readAll(getContext()).length());
         call.resolve(ret);
     }
 
@@ -153,13 +249,20 @@ public class AutoCapturePlugin extends Plugin {
 
     @PermissionCallback
     private void smsPermissionCallback(PluginCall call) {
+        boolean granted = getPermissionState("sms") == PermissionState.GRANTED;
+        if (granted) {
+            scanRecentBankSmsInternal(3, false);
+        }
         JSObject ret = new JSObject();
-        ret.put("granted", getPermissionState("sms") == PermissionState.GRANTED);
+        ret.put("granted", granted);
         call.resolve(ret);
     }
 
     @PluginMethod
     public void syncCapturedEvents(PluginCall call) {
+        // Automatically scan any newly arrived bank SMS missed by live broadcast receivers
+        scanRecentBankSmsInternal(3, false);
+
         JSONArray raw = CaptureStore.readAll(getContext());
         JSArray events = new JSArray();
         for (int i = 0; i < raw.length(); i++) {
@@ -237,7 +340,6 @@ public class AutoCapturePlugin extends Plugin {
                                 }
                             }
 
-                            // Sort top-to-bottom by vertical center, then group overlapping horizontal rows
                             Collections.sort(tokens, Comparator.comparingInt(a -> a.box.centerY()));
                             List<List<OcrLineToken>> rows = new ArrayList<>();
                             for (OcrLineToken tok : tokens) {

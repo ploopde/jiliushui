@@ -1,7 +1,7 @@
-export const APP_VERSION = 'v1.5.9';
-export const APP_VERSION_CODE = 10509;
-export const APP_SEMVER = '1.5.9';
-export const APP_BUILD_DATE = '2026-12-31';
+export const APP_VERSION = 'v1.6.0';
+export const APP_VERSION_CODE = 10600;
+export const APP_SEMVER = '1.6.0';
+export const APP_BUILD_DATE = '2027-01-01';
 
 export interface VersionEntry {
   version: string;
@@ -11,6 +11,17 @@ export interface VersionEntry {
 }
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.6.0',
+    date: '2027-01-01',
+    title: '强化银行短信/动账与微信红包抓取、全局自动同步与视觉色系全面统一',
+    notes: [
+      '修复中国银行等“存入/汇入/来账/跨行转入/银联入账”短信与 App 推送漏抓问题：放宽识别词库、兼容无“元”字金额，并新增“收件箱自动补扫”机制（已读取的短信不会重复入账），同时支持一键“补扫近3天银行短信”',
+      '升级微信钱包监听：全面提取系统通知的富文本消息体（含微信红包、已存入零钱、零钱通、微信收款助手），自动区分发红包（支出）与收红包（人情礼金收入）',
+      '架构升级为“全局后台自动同步”：打开 App 或切回前台即自动拉取新通知更新首页角标，无需先点进自动记账页；并新增可展开“最近监听记录”（已自动隐藏余额）方便自查',
+      '按视觉设计审计完成色系与版式统一：首页宫格收束为东方墨玉三色体系，瘦身自动记账顶部绿卡，让四渠道卡片与状态一目了然',
+    ],
+  },
   {
     version: 'v1.5.9',
     date: '2026-12-31',

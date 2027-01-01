@@ -12,28 +12,36 @@ public final class CaptureStore {
     private static final String PREF_NAME = "jialiushui_capture_pref";
     private static final String KEY_QUEUE = "captured_queue";
     private static final String KEY_FINGERPRINTS = "recent_fingerprints";
+    private static final String KEY_DIAG_LOG = "diag_log";
+    private static final String KEY_SCANNED_SMS_IDS = "scanned_sms_ids";
+    private static final String KEY_LAST_SMS_SCAN_TS = "last_sms_scan_ts";
     private static final String KEY_CONNECTED = "service_connected";
     private static final String KEY_SEEN_COUNT = "seen_count";
     private static final String KEY_DEDUP_COUNT = "dedup_count";
     private static final String KEY_LAST_LABEL = "last_captured_label";
     private static final String KEY_LAST_TIME = "last_captured_time";
     private static final int MAX_QUEUE = 200;
-    private static final int MAX_FINGERPRINTS = 80;
+    private static final int MAX_FINGERPRINTS = 120;
+    private static final int MAX_DIAG_LOG = 16;
+    private static final int MAX_SCANNED_SMS_IDS = 180;
     private static final long DEDUP_WINDOW_MS = 10L * 60L * 1000L; // 10 minutes
     private static final long EXACT_DEDUP_WINDOW_MS = 30L * 60L * 1000L; // 30 minutes
 
     // IMPORTANT: (?:,\d{3})+ avoids truncating 4+ digit numbers like 1600 into 160
     private static final String AMOUNT_NUM = "(\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)";
     private static final Pattern BALANCE_RE = Pattern.compile(
-            "(?:活期|可用|当前|账户)?余额\\s*(?:为|人民币|RMB)?\\s*[:：]?\\s*[¥￥]?[\\d,]+(?:\\.\\d{1,2})?\\s*元?",
+            "(?:活期|可用|当前|账户|交易后)?余额\\s*(?:为|人民币|RMB)?\\s*[:：]?\\s*[¥￥]?[\\d,]+(?:\\.\\d{1,2})?\\s*元?",
             Pattern.CASE_INSENSITIVE
     );
-    private static final Pattern CARD_TAIL_RE = Pattern.compile("尾号\\s*(\\d{4})");
+    private static final Pattern CARD_TAIL_RE = Pattern.compile("(?:尾号|账户|卡号)\\s*[*＊•·]?\\s*(\\d{4})");
     private static final Pattern KEYWORD_AMT_RE = Pattern.compile(
-            "(?:人民币|交易金额|金额|消费|扣款|支出|入账|到账|转入|转出|转账|支付|实付|付款|收款|代扣|收入|CNY|RMB|¥|￥)\\s*[:：]?\\s*[+-]?\\s*" + AMOUNT_NUM,
+            "(?:人民币|交易金额|金额|消费|扣款|支出|入账|到账|转入|转出|转账|支付|实付|付款|收款|代扣|收入|存入|汇入|汇款|来账|转来|收到|红包|零钱|收益|领取|贷记|退回|退还|CNY|RMB|¥|￥)\\s*[:：]?\\s*[+-]?\\s*" + AMOUNT_NUM,
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern YUAN_AMT_RE = Pattern.compile(AMOUNT_NUM + "\\s*元");
+    private static final Pattern SIGNED_AMT_RE = Pattern.compile("(?:^|[\\s,;:])[+-]\\s*" + AMOUNT_NUM + "(?![-\\d])");
+
+    private static final Pattern OTP_RE = Pattern.compile("验证码|动态码|取件码|校验码|动态口令|安全码");
 
     private CaptureStore() {}
 
@@ -73,6 +81,87 @@ public final class CaptureStore {
         return prefs.getLong(KEY_LAST_TIME, 0L);
     }
 
+    public static synchronized long getLastSmsScanTs(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
+        return prefs.getLong(KEY_LAST_SMS_SCAN_TS, 0L);
+    }
+
+    public static synchronized void setLastSmsScanTs(Context context, long ts) {
+        SharedPreferences prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
+        prefs.edit().putLong(KEY_LAST_SMS_SCAN_TS, ts).apply();
+    }
+
+    public static synchronized boolean hasScannedSmsId(Context context, String id) {
+        if (id == null || id.isEmpty()) return false;
+        SharedPreferences prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
+        try {
+            JSONArray arr = new JSONArray(prefs.getString(KEY_SCANNED_SMS_IDS, "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                if (id.equals(arr.optString(i))) return true;
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    public static synchronized void markScannedSmsId(Context context, String id) {
+        if (id == null || id.isEmpty()) return;
+        SharedPreferences prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
+        try {
+            JSONArray arr = new JSONArray(prefs.getString(KEY_SCANNED_SMS_IDS, "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                if (id.equals(arr.optString(i))) return;
+            }
+            arr.put(id);
+            if (arr.length() > MAX_SCANNED_SMS_IDS) {
+                JSONArray trimmed = new JSONArray();
+                for (int i = arr.length() - MAX_SCANNED_SMS_IDS; i < arr.length(); i++) {
+                    trimmed.put(arr.optString(i));
+                }
+                arr = trimmed;
+            }
+            prefs.edit().putString(KEY_SCANNED_SMS_IDS, arr.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    public static synchronized void recordDiag(
+            Context context,
+            String source,
+            String appLabel,
+            String status,
+            String rawPreview
+    ) {
+        SharedPreferences prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
+        try {
+            String stripped = rawPreview == null ? "" : BALANCE_RE.matcher(rawPreview).replaceAll("[余额已隐藏]").trim();
+            if (stripped.length() > 48) stripped = stripped.substring(0, 48) + "…";
+            JSONArray arr = new JSONArray(prefs.getString(KEY_DIAG_LOG, "[]"));
+            JSONObject entry = new JSONObject();
+            entry.put("source", source == null ? "sms" : source);
+            entry.put("appLabel", appLabel == null ? "" : appLabel);
+            entry.put("status", status == null ? "" : status);
+            entry.put("preview", stripped);
+            entry.put("timestamp", System.currentTimeMillis());
+            arr.put(entry);
+            if (arr.length() > MAX_DIAG_LOG) {
+                JSONArray trimmed = new JSONArray();
+                for (int i = arr.length() - MAX_DIAG_LOG; i < arr.length(); i++) {
+                    trimmed.put(arr.optJSONObject(i));
+                }
+                arr = trimmed;
+            }
+            prefs.edit().putString(KEY_DIAG_LOG, arr.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    public static synchronized JSONArray readDiagLog(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
+        try {
+            return new JSONArray(prefs.getString(KEY_DIAG_LOG, "[]"));
+        } catch (Exception ignored) {
+            return new JSONArray();
+        }
+    }
+
     private static String normalizeText(String s) {
         if (s == null) return "";
         return s.replaceAll("\\s+", "").toLowerCase();
@@ -84,11 +173,21 @@ public final class CaptureStore {
     }
 
     private static String detectType(String text) {
-        if ((text.contains("入账") || text.contains("工资") || text.contains("收入")
-                || text.contains("收款") || text.contains("转入") || text.contains("到账")
-                || text.contains("退款") || text.contains("代发") || text.contains("报销"))
-                && !text.contains("消费") && !text.contains("支出") && !text.contains("扣款")
-                && !text.contains("付款") && !text.contains("转出") && !text.contains("代扣")) {
+        boolean isSendingRedPacket = text.matches("(?s).*(?:发红包|发出红包|发送红包|给.{0,8}发.{0,4}红包).*");
+        boolean hasExpenseVerb = text.contains("消费") || text.contains("支出") || text.contains("扣款")
+                || text.contains("扣费") || text.contains("付款") || text.contains("转出")
+                || text.contains("代扣") || text.contains("汇出") || text.contains("已支付")
+                || isSendingRedPacket;
+        boolean hasIncomeVerb = text.contains("入账") || text.contains("工资") || text.contains("薪资")
+                || text.contains("收入") || text.contains("收款") || text.contains("转入")
+                || text.contains("到账") || text.contains("退款") || text.contains("退回")
+                || text.contains("退还") || text.contains("代发") || text.contains("报销")
+                || text.contains("存入") || text.contains("汇入") || text.contains("来账")
+                || text.contains("转来") || text.contains("贷记") || text.contains("收到")
+                || text.contains("已收款") || text.contains("已领取") || text.contains("领了")
+                || text.contains("利息") || text.contains("分红") || text.contains("返现")
+                || text.contains("补贴") || text.contains("退税") || text.contains("收益");
+        if (hasIncomeVerb && !hasExpenseVerb) {
             return "income";
         }
         return "expense";
@@ -106,6 +205,11 @@ public final class CaptureStore {
             Matcher ym = YUAN_AMT_RE.matcher(stripped);
             if (ym.find()) {
                 numStr = ym.group(1);
+            } else {
+                Matcher sm = SIGNED_AMT_RE.matcher(stripped);
+                if (sm.find()) {
+                    numStr = sm.group(1);
+                }
             }
         }
         if (numStr == null) return 0L;
@@ -142,7 +246,7 @@ public final class CaptureStore {
         return kept;
     }
 
-    public static synchronized void append(
+    public static synchronized boolean append(
             Context context,
             String packageName,
             String appLabel,
@@ -150,12 +254,24 @@ public final class CaptureStore {
             String title,
             String text
     ) {
+        return append(context, packageName, appLabel, source, title, text, System.currentTimeMillis());
+    }
+
+    public static synchronized boolean append(
+            Context context,
+            String packageName,
+            String appLabel,
+            String source,
+            String title,
+            String text,
+            long eventTimestamp
+    ) {
         if (text == null || text.trim().isEmpty()) {
-            return;
+            return false;
         }
         String cleanText = text.trim();
-        if (cleanText.contains("验证码") || cleanText.contains("动态码") || cleanText.contains("校验码") || cleanText.contains("取件码")) {
-            return;
+        if (OTP_RE.matcher(cleanText).find()) {
+            return false;
         }
         String safeSource = source == null ? "sms" : source;
         String safeText = cleanText.length() > 600 ? cleanText.substring(0, 600) : cleanText;
@@ -171,7 +287,6 @@ public final class CaptureStore {
             JSONArray fps = pruneFingerprints(new JSONArray(prefs.getString(KEY_FINGERPRINTS, "[]")), now);
             int dedupCount = prefs.getInt(KEY_DEDUP_COUNT, 0);
 
-            // Check against persistent recent fingerprints (survives even after queue was already synced & cleared!)
             boolean isDuplicate = false;
             String matchedId = "";
             int matchedPriority = 0;
@@ -182,7 +297,6 @@ public final class CaptureStore {
                 if (fp == null) continue;
                 long age = now - fp.optLong("timestamp", 0L);
 
-                // 1) Identical normalized text within 30 min
                 if (normText.equals(fp.optString("textNorm")) && age <= EXACT_DEDUP_WINDOW_MS) {
                     isDuplicate = true;
                     matchedId = fp.optString("itemId", "");
@@ -191,13 +305,11 @@ public final class CaptureStore {
                     break;
                 }
 
-                // 2) Same transaction (same type + exact amount in cents) within 10 min across channels or dual SMS listeners
                 if (amountCents > 0L
                         && age <= DEDUP_WINDOW_MS
                         && txType.equals(fp.optString("txType"))
                         && amountCents == fp.optLong("amountCents", -1L)) {
                     String prevTail = fp.optString("cardTail", "");
-                    // Do not merge if clearly two different bank cards
                     if (!cardTail.isEmpty() && !prevTail.isEmpty() && !cardTail.equals(prevTail)) {
                         continue;
                     }
@@ -217,7 +329,6 @@ public final class CaptureStore {
 
             if (isDuplicate) {
                 dedupCount++;
-                // If the duplicate is still sitting unsynced in the queue AND the new message is richer, replace it!
                 int newPriority = sourcePriority(safeSource);
                 boolean newIsRicher = (newPriority > matchedPriority)
                         || (newPriority == matchedPriority && safeText.length() > matchedLen + 6);
@@ -230,7 +341,7 @@ public final class CaptureStore {
                             existing.put("source", safeSource);
                             existing.put("title", title == null ? "" : title.trim());
                             existing.put("text", safeText);
-                            existing.put("timestamp", now);
+                            existing.put("timestamp", eventTimestamp > 0 ? eventTimestamp : now);
                             break;
                         }
                     }
@@ -251,7 +362,8 @@ public final class CaptureStore {
                         .putString(KEY_FINGERPRINTS, fps.toString())
                         .putInt(KEY_DEDUP_COUNT, dedupCount)
                         .apply();
-                return;
+                recordDiag(context, safeSource, appLabel, "已去重", safeText);
+                return false;
             }
 
             String newId = UUID.randomUUID().toString();
@@ -262,7 +374,7 @@ public final class CaptureStore {
             item.put("source", safeSource);
             item.put("title", title == null ? "" : title.trim());
             item.put("text", safeText);
-            item.put("timestamp", now);
+            item.put("timestamp", eventTimestamp > 0 ? eventTimestamp : now);
 
             arr.put(item);
             if (arr.length() > MAX_QUEUE) {
@@ -290,7 +402,10 @@ public final class CaptureStore {
                     .putString(KEY_LAST_LABEL, appLabel == null ? "" : appLabel)
                     .putLong(KEY_LAST_TIME, now)
                     .apply();
+            recordDiag(context, safeSource, appLabel, "已捕获", safeText);
+            return true;
         } catch (Exception ignored) {
+            return false;
         }
     }
 
@@ -305,15 +420,41 @@ public final class CaptureStore {
 
     public static synchronized void clear(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
-        // NOTE: Keep KEY_FINGERPRINTS intact so delayed SMS/push arriving after clear() is still deduplicated!
         prefs.edit().putString(KEY_QUEUE, "[]").apply();
+    }
+
+    public static boolean hasFinancialHint(String text) {
+        if (text == null || text.isEmpty()) return false;
+        return text.contains("红包")
+                || text.contains("零钱")
+                || text.contains("微信支付")
+                || text.contains("收款")
+                || text.contains("入账")
+                || text.contains("转入")
+                || text.contains("存入")
+                || text.contains("汇入")
+                || text.contains("到账")
+                || text.contains("来账")
+                || text.contains("动账")
+                || text.contains("中行")
+                || text.contains("中国银行")
+                || text.contains("工行")
+                || text.contains("建行")
+                || text.contains("农行")
+                || text.contains("招行")
+                || text.contains("银行")
+                || text.contains("余额")
+                || text.contains("消费")
+                || text.contains("付款")
+                || text.contains("转账");
     }
 
     public static boolean looksFinancial(String text) {
         if (text == null || text.isEmpty()) return false;
-        if (text.contains("验证码") || text.contains("动态码") || text.contains("取件码") || text.contains("校验码")) {
+        if (OTP_RE.matcher(text).find()) {
             return false;
         }
+
         boolean hasVerb = text.contains("消费")
                 || text.contains("付款")
                 || text.contains("支付")
@@ -321,25 +462,59 @@ public final class CaptureStore {
                 || text.contains("扣费")
                 || text.contains("支出")
                 || text.contains("入账")
+                || text.contains("存入")
+                || text.contains("已存入")
+                || text.contains("汇入")
+                || text.contains("汇款")
+                || text.contains("汇出")
+                || text.contains("来账")
+                || text.contains("转来")
+                || text.contains("收到")
                 || text.contains("收款")
+                || text.contains("收钱")
+                || text.contains("已收款")
+                || text.contains("已收钱")
+                || text.contains("已领取")
+                || text.contains("领了")
                 || text.contains("到账")
                 || text.contains("转入")
                 || text.contains("转出")
                 || text.contains("转账")
                 || text.contains("转给")
                 || text.contains("退款")
+                || text.contains("退回")
+                || text.contains("退还")
+                || text.contains("代发")
+                || text.contains("贷记")
                 || text.contains("工资")
+                || text.contains("薪资")
+                || text.contains("报销")
+                || text.contains("补贴")
+                || text.contains("退税")
+                || text.contains("分红")
+                || text.contains("利息")
+                || text.contains("返现")
+                || text.contains("收益")
                 || text.contains("代扣")
                 || text.contains("动账")
+                || text.contains("红包")
+                || text.contains("微信红包")
                 || text.contains("微信支付")
+                || text.contains("收款助手")
+                || text.contains("收钱助手")
                 || text.contains("支付宝")
                 || text.contains("花呗")
                 || text.contains("零钱")
+                || text.contains("零钱通")
                 || text.contains("余额宝")
                 || text.contains("账单")
-                || text.contains("收钱")
                 || text.contains("交易")
-                || text.contains("余额");
+                || text.contains("余额")
+                || text.contains("借记卡")
+                || text.contains("储蓄卡")
+                || text.contains("信用卡")
+                || text.contains("银联入账")
+                || text.contains("跨行转入");
 
         boolean hasCurrency = text.contains("元")
                 || text.contains("¥")
@@ -348,19 +523,42 @@ public final class CaptureStore {
                 || text.contains("RMB")
                 || text.contains("CNY");
 
-        // Also accept decimal amount (e.g. 18.00 / 128.5) when paired with strong payment verbs
+        // Accept any numeric amount when paired with unambiguous bank/wallet/payment verbs
+        boolean hasAmountNum = text.matches("(?s).*\\d+(?:,\\d{3})*(?:\\.\\d{1,2})?.*");
         boolean hasDecimalAmount = text.matches("(?s).*\\d+\\.\\d{1,2}.*");
         boolean hasStrongVerb = text.contains("微信支付")
+                || text.contains("微信红包")
+                || text.contains("已存入零钱")
+                || text.contains("存入零钱")
+                || text.contains("零钱入账")
+                || text.contains("收款助手")
                 || text.contains("支付成功")
                 || text.contains("付款成功")
                 || text.contains("收款到账")
+                || text.contains("已收款")
                 || text.contains("已支付")
+                || text.contains("跨行转入")
+                || text.contains("银联入账")
                 || text.contains("消费")
                 || text.contains("入账")
+                || text.contains("存入")
+                || text.contains("汇入")
+                || text.contains("来账")
+                || text.contains("转入")
+                || text.contains("到账")
+                || text.contains("收款")
+                || text.contains("收入")
                 || text.contains("扣款")
                 || text.contains("转账")
-                || text.contains("支出");
+                || text.contains("支出")
+                || text.contains("动账")
+                || text.contains("代发")
+                || text.contains("退款");
 
-        return (hasVerb && hasCurrency) || (hasStrongVerb && hasDecimalAmount);
+        // Exclude pure phone-number / chat-only noise with no decimal and no currency
+        if (hasStrongVerb && hasDecimalAmount) return true;
+        if (hasVerb && hasCurrency && hasAmountNum) return true;
+        if (hasStrongVerb && hasAmountNum && extractAmountCents(text) > 0L) return true;
+        return false;
     }
 }

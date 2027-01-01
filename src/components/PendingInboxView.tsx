@@ -6,6 +6,8 @@ import {
   Camera,
   Check,
   CheckCheck,
+  ChevronDown,
+  ChevronUp,
   ClipboardPaste,
   FileSpreadsheet,
   Image as ImageIcon,
@@ -47,6 +49,7 @@ import {
   recognizeTextLocallyFromBase64,
   requestAndroidSmsPermission,
   saveAutoCapturePrefs,
+  scanNativeRecentSms,
 } from '../lib/autoCaptureBridge';
 import { CategoryIcon } from './CategoryIcon';
 
@@ -103,6 +106,8 @@ export function PendingInboxView({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [batchBusy, setBatchBusy] = useState(false);
   const [cleaningDup, setCleaningDup] = useState(false);
+  const [showDiag, setShowDiag] = useState(false);
+  const [rescanningSms, setRescanningSms] = useState(false);
 
   const [nativeStatus, setNativeStatus] = useState<AutoCaptureStatus>({
     supported: false,
@@ -114,6 +119,7 @@ export function PendingInboxView({
     dedupCount: 0,
     lastCapturedLabel: '',
     lastCapturedTime: 0,
+    diagLog: [],
   });
   const [prefs, setPrefs] = useState<AutoCapturePrefs>(() => loadAutoCapturePrefs());
 
@@ -322,6 +328,31 @@ export function PendingInboxView({
       setParseHint('请在安卓版「家流水」安装包中授权短信权限。');
     } else {
       setParseError('未获得短信权限，你仍可通过“通知使用权”监听短信提醒。');
+    }
+  };
+
+  const handleForceRescanSms = async () => {
+    if (!nativeStatus.supported) {
+      setParseHint('补扫银行短信功能仅在安卓安装包内可用。');
+      return;
+    }
+    setRescanningSms(true);
+    setParseError('');
+    setParseHint('');
+    try {
+      const res = await scanNativeRecentSms(3, true);
+      if (res.captured > 0) {
+        await handleSyncNative(false);
+      } else {
+        await refreshNativeStatus();
+        setParseHint(
+          res.scanned > 0
+            ? `已补扫近 3 天 ${res.scanned} 条短信，未发现新的漏记银行动账（已有记录已自动去重）。`
+            : '未读取到近 3 天内的新短信，请确认已开启“短信读取权限”。'
+        );
+      }
+    } finally {
+      setRescanningSms(false);
     }
   };
 
@@ -589,10 +620,10 @@ export function PendingInboxView({
   const channels = [
     {
       key: 'wechatEnabled' as const,
-      title: '微信支付',
-      desc: '消费、零钱通、转账、收款提醒',
+      title: '微信支付与红包',
+      desc: '消费、零钱/零钱通、微信红包、收款助手',
       icon: MessageCircle,
-      iconBg: 'bg-[#E6F6EC] text-[#07A355]',
+      iconBg: 'bg-[#E9F4EE] text-[#1B6B50]',
       ready: nativeStatus.notificationListenerEnabled,
       actionLabel: nativeStatus.notificationListenerEnabled ? '已授权' : '去开启通知权限',
       onAction: handleOpenNotifSettings,
@@ -602,7 +633,7 @@ export function PendingInboxView({
       title: '支付宝',
       desc: '付款、花呗扣款、余额宝与收钱提醒',
       icon: Wallet,
-      iconBg: 'bg-[#E8F2FE] text-[#1677FF]',
+      iconBg: 'bg-[#EBF3F2] text-[#1F5E5B]',
       ready: nativeStatus.notificationListenerEnabled,
       actionLabel: nativeStatus.notificationListenerEnabled ? '已授权' : '去开启通知权限',
       onAction: handleOpenNotifSettings,
@@ -610,9 +641,9 @@ export function PendingInboxView({
     {
       key: 'smsEnabled' as const,
       title: '银行短信通知',
-      desc: '工资入账、房贷扣款、刷卡动账短信',
+      desc: '工资/转入/汇入/房贷扣款与补扫收件箱',
       icon: Mail,
-      iconBg: 'bg-[#FEF6EC] text-[#B45309]',
+      iconBg: 'bg-[#FBF3E7] text-[#A15C1B]',
       ready: nativeStatus.smsPermissionGranted || nativeStatus.notificationListenerEnabled,
       actionLabel: nativeStatus.smsPermissionGranted ? '已授权' : '开启短信权限',
       onAction: handleRequestSms,
@@ -622,7 +653,7 @@ export function PendingInboxView({
       title: '各银行 App 动账',
       desc: '工/建/农/中/招/交/邮储等推送通知',
       icon: Building2,
-      iconBg: 'bg-[#F0EEFE] text-[#5B21B6]',
+      iconBg: 'bg-[#EEF2F0] text-[#355248]',
       ready: nativeStatus.notificationListenerEnabled,
       actionLabel: nativeStatus.notificationListenerEnabled ? '已授权' : '去开启通知权限',
       onAction: handleOpenNotifSettings,
@@ -630,76 +661,143 @@ export function PendingInboxView({
   ];
 
   return (
-    <div className="space-y-6">
-      {/* Flagship 4-Channel Auto-Capture Hero Panel */}
-      <section className="hero-ledger-surface rounded-3xl p-5 sm:p-6 text-white">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="max-w-xl">
-            <h2 className="text-lg sm:text-xl font-bold tracking-tight flex items-center gap-2">
-              <BellRing className="w-5 h-5" />
-              全渠道自动记账中心
+    <div className="space-y-4">
+      {/* Compact Harmonized 4-Channel Auto-Capture Hero Panel */}
+      <section className="hero-ledger-surface rounded-3xl p-4 sm:p-5 text-white">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-bold tracking-tight flex items-center gap-1.5">
+              <BellRing className="w-4 h-4 shrink-0" />
+              全渠道自动记账
             </h2>
-            <p className="text-xs sm:text-sm text-white/80 mt-1.5 leading-relaxed">
+            <p className="text-xs text-white/78 mt-1 leading-snug">
               {nativeStatus.supported
-                ? '已检测到安卓安装包原生监听引擎：授权一次后，微信支付、支付宝、银行短信和各银行 App 动账消息将在后台自动提取。'
-                : '安卓安装包（APK）已内置原生后台监听引擎；在网页预览模式下，你可直接用剪贴板一键识别、粘贴多条动账明细或导入账单 CSV。'}
+                ? '后台监听微信钱包/红包、支付宝、银行短信与动账通知，并自动补扫漏掉的银行短信'
+                : '安卓安装包已内置原生监听；网页版可使用粘贴、剪贴板或导入 CSV'}
             </p>
           </div>
           <button
             type="button"
             disabled={syncingNative}
             onClick={() => handleSyncNative(false)}
-            className="min-h-[42px] px-4 rounded-xl bg-white text-[#1B6B50] text-xs sm:text-sm font-semibold hover:bg-white/95 flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-70"
+            className="min-h-[38px] px-3 rounded-xl bg-white text-[#1B6B50] text-xs font-semibold hover:bg-white/95 flex items-center gap-1 transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-70"
           >
-            <RefreshCw className={`w-4 h-4 ${syncingNative ? 'animate-spin' : ''}`} />
-            {syncingNative
-              ? '正在同步…'
-              : `立即同步后台通知${nativeStatus.queuedCount > 0 ? ` (${nativeStatus.queuedCount})` : ''}`}
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingNative ? 'animate-spin' : ''}`} />
+            {syncingNative ? '同步中…' : `立即同步${nativeStatus.queuedCount > 0 ? `(${nativeStatus.queuedCount})` : ''}`}
           </button>
         </div>
 
         {nativeStatus.supported && (
-          <div className="mt-3.5 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-            <div className="rounded-xl bg-white/12 px-3 py-2">
-              <p className="text-white/70">系统通知使用权</p>
-              <p className="font-semibold text-white mt-0.5 tabular-nums">
-                {nativeStatus.notificationListenerEnabled ? '已授权' : '未开启'}
+          <div className="mt-3 grid grid-cols-4 gap-1.5 text-[11px]">
+            <div className="rounded-xl bg-white/12 px-2 py-1.5 text-center">
+              <p className="text-white/70 truncate">通知权</p>
+              <p className="font-semibold text-white mt-0.5 tabular-nums truncate">
+                {nativeStatus.notificationListenerEnabled ? '已开' : '未开'}
               </p>
             </div>
-            <div className="rounded-xl bg-white/12 px-3 py-2">
-              <p className="text-white/70">后台监听连接</p>
-              <p className="font-semibold text-white mt-0.5 tabular-nums">
-                {nativeStatus.serviceConnected ? '已连接' : '未连接'}
+            <div className="rounded-xl bg-white/12 px-2 py-1.5 text-center">
+              <p className="text-white/70 truncate">后台连接</p>
+              <p className="font-semibold text-white mt-0.5 tabular-nums truncate">
+                {nativeStatus.serviceConnected ? '已连' : '待连'}
               </p>
             </div>
-            <div className="rounded-xl bg-white/12 px-3 py-2">
-              <p className="text-white/70">短信直读权限</p>
-              <p className="font-semibold text-white mt-0.5 tabular-nums">
-                {nativeStatus.smsPermissionGranted ? '已授权' : '未授权'}
+            <div className="rounded-xl bg-white/12 px-2 py-1.5 text-center">
+              <p className="text-white/70 truncate">短信权</p>
+              <p className="font-semibold text-white mt-0.5 tabular-nums truncate">
+                {nativeStatus.smsPermissionGranted ? '已开' : '未开'}
               </p>
             </div>
-            <div className="rounded-xl bg-white/12 px-3 py-2">
-              <p className="text-white/70">收到通知 / 已去重</p>
-              <p className="font-semibold text-white mt-0.5 tabular-nums">
-                {nativeStatus.seenCount} / {nativeStatus.dedupCount}
+            <div className="rounded-xl bg-white/12 px-2 py-1.5 text-center">
+              <p className="text-white/70 truncate">收/去重</p>
+              <p className="font-semibold text-white mt-0.5 tabular-nums truncate">
+                {nativeStatus.seenCount}/{nativeStatus.dedupCount}
               </p>
             </div>
           </div>
         )}
 
-        <div className="mt-4 pt-3.5 border-t border-white/15 flex flex-wrap items-center justify-between gap-3 text-xs text-white/85">
-          <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 shrink-0" />
-            自动跨渠道去重（短信+银行动账同笔只记一次）
-          </span>
+        <div className="mt-3 pt-2.5 border-t border-white/15 flex flex-wrap items-center justify-between gap-2 text-xs">
           <button
             type="button"
             onClick={() => updatePrefs({ autoPostHighConfidence: !prefs.autoPostHighConfidence })}
-            className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/22 text-white font-medium transition-colors whitespace-nowrap cursor-pointer"
+            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              prefs.autoPostHighConfidence
+                ? 'bg-white text-[#1B6B50]'
+                : 'bg-white/15 hover:bg-white/22 text-white'
+            }`}
           >
-            {prefs.autoPostHighConfidence ? '高置信自动入账：已开启' : '入账方式：先待核实（推荐）'}
+            {prefs.autoPostHighConfidence ? '自动直接入账：已开启' : '入账方式：先待核实（点此切自动）'}
           </button>
+
+          {nativeStatus.supported && (
+            <button
+              type="button"
+              disabled={rescanningSms}
+              onClick={handleForceRescanSms}
+              className="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/22 text-white text-[11px] font-medium whitespace-nowrap cursor-pointer disabled:opacity-60"
+            >
+              {rescanningSms ? '扫描中…' : '补扫近3天银行短信'}
+            </button>
+          )}
         </div>
+
+        {nativeStatus.supported && (
+          <div className="mt-2 flex items-center justify-between text-[11px] text-white/80">
+            <span className="inline-flex items-center gap-1 truncate">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              短信+银行动账自动去重
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowDiag((v) => !v)}
+              className="inline-flex items-center gap-0.5 text-white/95 hover:text-white whitespace-nowrap cursor-pointer"
+            >
+              最近监听记录
+              {showDiag ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+          </div>
+        )}
+
+        {nativeStatus.supported && showDiag && (
+          <div className="mt-2.5 rounded-xl bg-black/20 p-2.5 space-y-1.5 max-h-48 overflow-y-auto text-[11px]">
+            {nativeStatus.diagLog.length === 0 ? (
+              <p className="text-white/75 text-center py-2">
+                暂无银行或微信支付通知记录（仅记录含银行/零钱/红包关键词的消息，余额已自动隐藏）。
+              </p>
+            ) : (
+              nativeStatus.diagLog.map((d, idx) => (
+                <div
+                  key={`${d.timestamp}_${idx}`}
+                  className="rounded-lg bg-white/10 px-2.5 py-1.5 flex items-start justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-white font-medium truncate">
+                      {d.appLabel || d.source} ·{' '}
+                      <span
+                        className={
+                          d.status === '已捕获'
+                            ? 'text-[#A7F3D0]'
+                            : d.status === '已去重'
+                              ? 'text-[#FDE68A]'
+                              : 'text-white/75'
+                        }
+                      >
+                        {d.status}
+                      </span>
+                    </p>
+                    <p className="text-white/75 truncate mt-0.5">{d.preview}</p>
+                  </div>
+                  <span className="text-white/60 tabular-nums whitespace-nowrap shrink-0">
+                    {new Date(d.timestamp).toLocaleTimeString('zh-CN', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        )}
       </section>
 
       {/* Existing Duplicate Transaction Cleaner */}
@@ -830,9 +928,9 @@ export function PendingInboxView({
               <button
                 type="button"
                 onClick={ch.onAction}
-                className={`w-full min-h-[38px] rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                className={`w-full min-h-[34px] rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
                   ch.ready
-                    ? 'bg-[#E9F4EE] border-[#CBE5D8] text-[#1B6B50]'
+                    ? 'bg-[#F4F7F5] border-[#DFE7E2] text-[#1B6B50]'
                     : 'bg-[#FAFBF9] border-[#E6EAE4] text-[#33403A] hover:bg-[#F1F4F0]'
                 }`}
               >
@@ -842,6 +940,12 @@ export function PendingInboxView({
           );
         })}
       </section>
+
+      {/* Honest note on WeChat 1-on-1 red packets where WeChat hides amounts */}
+      <div className="rounded-2xl bg-[#F7F9F7] border border-[#E5EAE4] px-3.5 py-2.5 text-xs text-[#4C5953] leading-relaxed">
+        <span className="font-semibold text-[#16211C]">关于微信红包小提示：</span>
+        “微信支付/收款助手/已存入零钱”通知会自动抓取；若是私聊里收到的红包，微信系统通知默认隐藏金额，可顺手截一张“零钱明细”点下方<strong>选截图识账</strong>补齐。
+      </div>
 
       {/* Quick Clipboard / Bank Statement / CSV Input Card */}
       <section className="card-elevated rounded-2xl p-5 space-y-3.5">

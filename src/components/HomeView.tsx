@@ -130,43 +130,43 @@ export function HomeView({
     {
       label: '自动记账',
       icon: Zap,
-      tile: 'bg-[#FEF3E2] text-[#C2650C]',
+      tile: 'bg-[#FBF3E7] text-[#A15C1B]',
       onClick: onOpenPending,
     },
     {
       label: '多人AA',
       icon: Users,
-      tile: 'bg-[#EBF3FE] text-[#2563EB]',
+      tile: 'bg-[#EBF3F2] text-[#1F5E5B]',
       onClick: onOpenAA,
     },
     {
       label: '统计复盘',
       icon: PieChart,
-      tile: 'bg-[#F2EEFE] text-[#6D28D9]',
+      tile: 'bg-[#EEF2F0] text-[#355248]',
       onClick: onOpenAnalytics,
     },
     {
       label: '拍小票',
       icon: Camera,
-      tile: 'bg-[#FEECEF] text-[#BE123C]',
+      tile: 'bg-[#FBF3E7] text-[#A15C1B]',
       onClick: onQuickCamera,
     },
     {
       label: '识截图',
       icon: ImageIcon,
-      tile: 'bg-[#E6F6F5] text-[#0F766E]',
+      tile: 'bg-[#E9F4EE] text-[#1B6B50]',
       onClick: onQuickGallery,
     },
     {
       label: '固定账单',
       icon: Repeat,
-      tile: 'bg-[#EEF0FA] text-[#4338CA]',
+      tile: 'bg-[#EBF3F2] text-[#1F5E5B]',
       onClick: onOpenSettings,
     },
     {
       label: '导出账单',
       icon: Download,
-      tile: 'bg-[#F1F3F0] text-[#47544D]',
+      tile: 'bg-[#F2F4F1] text-[#47544D]',
       onClick: () => exportTransactionsToCsv(monthTransactions, `家流水-${selectedMonth}.csv`),
     },
   ];
@@ -381,14 +381,14 @@ export function HomeView({
         )}
       </section>
 
-      {/* 2 Highlight Cards (inspired by 图1 重点服务推荐) */}
+      {/* 2 Highlight Cards harmonized to Ink & Jade palette */}
       <section className="grid grid-cols-2 gap-3">
         <button
           type="button"
           onClick={onOpenAA}
           className="card-elevated rounded-2xl p-4 text-left flex flex-col justify-between gap-2.5 hover:bg-[#FAFBF9] active:scale-[0.98] transition-all cursor-pointer"
         >
-          <span className="w-9 h-9 rounded-xl bg-[#EBF3FE] text-[#2563EB] flex items-center justify-center">
+          <span className="w-9 h-9 rounded-xl bg-[#EBF3F2] text-[#1F5E5B] flex items-center justify-center">
             <Users className="w-4 h-4" />
           </span>
           <div>
@@ -408,7 +408,7 @@ export function HomeView({
           onClick={onOpenAnalytics}
           className="card-elevated rounded-2xl p-4 text-left flex flex-col justify-between gap-2.5 hover:bg-[#FAFBF9] active:scale-[0.98] transition-all cursor-pointer"
         >
-          <span className="w-9 h-9 rounded-xl bg-[#F2EEFE] text-[#6D28D9] flex items-center justify-center">
+          <span className="w-9 h-9 rounded-xl bg-[#EEF2F0] text-[#355248] flex items-center justify-center">
             <PieChart className="w-4 h-4" />
           </span>
           <div>
