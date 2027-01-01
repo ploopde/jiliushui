@@ -12,6 +12,7 @@ import {
   Home,
   MoreHorizontal,
   Plane,
+  Presentation,
   ReceiptText,
   Shirt,
   ShoppingBasket,
@@ -53,6 +54,7 @@ const CATEGORY_MAP: Record<string, CategoryStyle> = {
   补贴报销: { icon: ReceiptText, bg: 'bg-[#EBF2FE]', fg: 'text-[#1D4ED8]', chart: '#2563EB' },
   人情礼金: { icon: Gift, bg: 'bg-[#FEF3E7]', fg: 'text-[#B45309]', chart: '#D97706' },
   租金收入: { icon: Banknote, bg: 'bg-[#E9F4EE]', fg: 'text-[#166534]', chart: '#15803D' },
+  咨询讲课收入: { icon: Presentation, bg: 'bg-[#EEF2FF]', fg: 'text-[#4338CA]', chart: '#4F46E5' },
   其他收入: { icon: MoreHorizontal, bg: 'bg-[#F1F3EF]', fg: 'text-[#5D6963]', chart: '#64748B' },
 };
 

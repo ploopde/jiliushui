@@ -157,6 +157,7 @@ function guessCategoryFromText(type: 'income' | 'expense', text: string): string
   const lower = text.toLowerCase();
   if (type === 'income') {
     if (/工资|薪资|发薪|奖金|绩效/.test(lower)) return '工资薪金';
+    if (/咨询|讲课|授课|课酬|讲座|专家费|评审费|顾问费|培训费|稿费/.test(lower)) return '咨询讲课收入';
     if (/房租|租金/.test(lower)) return '租金收入';
     if (/礼金|红包|随礼/.test(lower)) return '人情礼金';
     if (/报销|补贴|退税/.test(lower)) return '补贴报销';

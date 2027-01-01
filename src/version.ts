@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.5.8';
-export const APP_VERSION_CODE = 10508;
-export const APP_SEMVER = '1.5.8';
+export const APP_VERSION = 'v1.5.9';
+export const APP_VERSION_CODE = 10509;
+export const APP_SEMVER = '1.5.9';
 export const APP_BUILD_DATE = '2026-12-31';
 
 export interface VersionEntry {
@@ -11,6 +11,15 @@ export interface VersionEntry {
 }
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.5.9',
+    date: '2026-12-31',
+    title: '收入分类新增“咨询讲课收入”',
+    notes: [
+      '手工记账、自动记账核对、周期固定账单、流水筛选与统计图表的收入分类中新增“咨询讲课收入”及专属图标配色',
+      '自动识别同步支持相关关键词（如咨询、讲课、授课、课酬、讲座、专家费、评审费、顾问费、培训费、稿费），入账时自动归类到“咨询讲课收入”',
+    ],
+  },
   {
     version: 'v1.5.8',
     date: '2026-12-31',

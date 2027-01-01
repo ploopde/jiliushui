@@ -55,7 +55,7 @@ function detectType(line: string): 'income' | 'expense' {
     return 'expense';
   }
   if (
-    /入账|工资|薪资|收入|收款|转入|到账|退税|报销|返现|分红|利息|收钱码|退款|代发/.test(line) &&
+    /入账|工资|薪资|收入|收款|转入|到账|退税|报销|返现|分红|利息|收钱码|退款|代发|讲课|课酬|授课|咨询费|讲座|专家费|评审费|稿费|顾问费/.test(line) &&
     !/自动扣款|消费|支出|扣款|付款|转出|还款|取现/.test(line)
   ) {
     return 'income';
@@ -66,6 +66,7 @@ function detectType(line: string): 'income' | 'expense' {
 function detectCategory(type: 'income' | 'expense', line: string): string {
   if (type === 'income') {
     if (/工资|薪资|月薪|发薪|代发|绩效|奖金|年终奖/.test(line)) return '工资薪金';
+    if (/咨询|讲课|授课|课酬|讲座|专家费|评审费|顾问费|培训费|稿费/.test(line)) return '咨询讲课收入';
     if (/房租|租金/.test(line)) return '租金收入';
     if (/礼金|红包|随礼/.test(line)) return '人情礼金';
     if (/报销|补贴|退税|退款|返现/.test(line)) return '补贴报销';

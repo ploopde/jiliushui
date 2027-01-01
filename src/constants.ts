@@ -27,6 +27,7 @@ export const INCOME_CATEGORIES = [
   '补贴报销',
   '人情礼金',
   '租金收入',
+  '咨询讲课收入',
   '其他收入',
 ] as const;
 
