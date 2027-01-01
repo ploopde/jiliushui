@@ -18,6 +18,7 @@ import {
 import { EXPENSE_CATEGORIES, FAMILY_TYPE_OPTIONS, INCOME_CATEGORIES } from '../constants';
 import { currentMonthKey, exportTransactionsToCsv, formatMoney } from '../lib/format';
 import { APP_BUILD_DATE, APP_VERSION, VERSION_HISTORY } from '../version';
+import { HuaweiInstallCard } from './HuaweiInstallGuide';
 
 interface SettingsViewProps {
   userEmail: string;
@@ -525,6 +526,9 @@ export function SettingsView({
           )}
         </div>
       </section>
+
+      {/* Huawei / HarmonyOS Install Steps */}
+      <HuaweiInstallCard onToast={flash} />
 
       {/* Version & Release Notes */}
       <section className="card-elevated rounded-2xl p-5 space-y-4">

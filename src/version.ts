@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.5.7';
-export const APP_VERSION_CODE = 10507;
-export const APP_SEMVER = '1.5.7';
+export const APP_VERSION = 'v1.5.8';
+export const APP_VERSION_CODE = 10508;
+export const APP_SEMVER = '1.5.8';
 export const APP_BUILD_DATE = '2026-12-31';
 
 export interface VersionEntry {
@@ -11,6 +11,16 @@ export interface VersionEntry {
 }
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.5.8',
+    date: '2026-12-31',
+    title: '新增华为手机分步安装指引',
+    notes: [
+      '新增“华为手机安装步骤”互动指引（含关闭增强防护、用文件管理找安装包、勾选继续安装、装好后恢复防护、开启自动记账权限共 5 步），点每一步可打勾记录进度，并附带常见问题解答',
+      '欢迎页/功能介绍页新增“华为手机安装步骤”快捷按钮，“我的”页面新增可展开指引卡片；检测到华为/荣耀设备时自动高亮提醒，并支持一键复制完整步骤发给家人照着装',
+      '首页继续保持清爽简洁不堆字，自动记账页权限提示同步补充华为机型说明',
+    ],
+  },
   {
     version: 'v1.5.7',
     date: '2026-12-31',

@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { ChevronLeft, ShieldCheck } from 'lucide-react';
+import { ChevronLeft, ShieldCheck, Smartphone } from 'lucide-react';
 import { AppTab } from '../types';
 import { APP_VERSION } from '../version';
 import { FeatureIntroSection } from './FeatureIntroSection';
+import { HuaweiInstallModal, isHuaweiDevice } from './HuaweiInstallGuide';
 
 interface WelcomeScreenProps {
   onSignIn: () => Promise<void>;
@@ -24,6 +25,14 @@ export function WelcomeScreen({
   error,
 }: WelcomeScreenProps) {
   const [loading, setLoading] = useState(false);
+  const [showHuaweiGuide, setShowHuaweiGuide] = useState(false);
+  const [guideToast, setGuideToast] = useState('');
+  const huaweiDetected = isHuaweiDevice();
+
+  const flashGuideToast = (msg: string) => {
+    setGuideToast(msg);
+    setTimeout(() => setGuideToast(''), 2400);
+  };
 
   const handleLogin = async () => {
     setLoading(true);
@@ -86,6 +95,14 @@ export function WelcomeScreen({
                   >
                     返回首页继续记账
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowHuaweiGuide(true)}
+                    className="w-full min-h-[42px] px-4 py-2.5 rounded-2xl bg-[#FFF8EB] border border-[#F5D9A6] text-[#8A4D16] text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#FEF0D4] transition-colors cursor-pointer"
+                  >
+                    <Smartphone className="w-4 h-4 shrink-0" />
+                    {huaweiDetected ? '华为手机安装步骤（当前设备推荐查看）' : '华为手机安装步骤指引'}
+                  </button>
                   <p className="text-center text-xs text-[#5F6C66]">
                     点击下方任意介绍卡片，可直接进入对应功能
                   </p>
@@ -109,6 +126,14 @@ export function WelcomeScreen({
                       {loading ? '正在连接 Google 账号…' : 'Google 账号云端同步'}
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => setShowHuaweiGuide(true)}
+                    className="w-full min-h-[42px] px-4 py-2.5 rounded-2xl bg-[#FFF8EB] border border-[#F5D9A6] text-[#8A4D16] text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#FEF0D4] transition-colors cursor-pointer"
+                  >
+                    <Smartphone className="w-4 h-4 shrink-0" />
+                    {huaweiDetected ? '华为手机安装步骤（当前设备推荐查看）' : '华为手机怎么安装？看分步指引'}
+                  </button>
                   <p className="text-center text-xs text-[#5F6C66]">
                     免费无广告 · 离线可用 · 随时导出 CSV 备份
                   </p>
@@ -130,6 +155,18 @@ export function WelcomeScreen({
           </span>
           <span className="tabular-nums">家流水 {APP_VERSION}</span>
         </footer>
+
+        <HuaweiInstallModal
+          open={showHuaweiGuide}
+          onClose={() => setShowHuaweiGuide(false)}
+          onToast={flashGuideToast}
+        />
+
+        {guideToast && (
+          <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] bg-[#16211C] text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg whitespace-nowrap">
+            {guideToast}
+          </div>
+        )}
       </div>
     </div>
   );
