@@ -133,12 +133,42 @@ function normalizeDateText(input: string): string {
     .replace(/(\d{4})\s*\.\s*(\d{1,2})\s*\.\s*(\d{1,2})/g, '$1.$2.$3');
 }
 
-function formatValidDate(y: string, m: string, d: string): string | null {
+function formatValidDate(y: string | number, m: string | number, d: string | number): string | null {
   const yn = Number(y);
   const mn = Number(m);
   const dn = Number(d);
+  if (!Number.isInteger(yn) || !Number.isInteger(mn) || !Number.isInteger(dn)) return null;
   if (yn < 2015 || yn > 2035 || mn < 1 || mn > 12 || dn < 1 || dn > 31) return null;
-  return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+  const probe = new Date(yn, mn - 1, dn);
+  if (probe.getFullYear() !== yn || probe.getMonth() !== mn - 1 || probe.getDate() !== dn) {
+    return null;
+  }
+  return `${yn}-${String(mn).padStart(2, '0')}-${String(dn).padStart(2, '0')}`;
+}
+
+function diffDaysLocal(isoA: string, isoB: string): number {
+  const [ya, ma, da] = isoA.split('-').map(Number);
+  const [yb, mb, db] = isoB.split('-').map(Number);
+  const msA = Date.UTC(ya, ma - 1, da);
+  const msB = Date.UTC(yb, mb - 1, db);
+  return Math.round((msA - msB) / 86400000);
+}
+
+function resolveMonthDayYear(monthNum: number, dayNum: number, fallback: string): string | null {
+  const baseYear = Number(fallback.slice(0, 4));
+  if (!Number.isFinite(baseYear)) return null;
+  let candidate = formatValidDate(baseYear, monthNum, dayNum);
+  // Handle cross-year month-day strings (e.g. "12月31日" scanned on "2027-01-01" -> "2026-12-31")
+  if (!candidate && monthNum === 2 && dayNum === 29) {
+    const prevLeap = formatValidDate(baseYear - 1, monthNum, dayNum);
+    if (prevLeap && diffDaysLocal(prevLeap, fallback) <= 7) return prevLeap;
+  }
+  if (!candidate) return null;
+  if (diffDaysLocal(candidate, fallback) > 7) {
+    const prevYearCandidate = formatValidDate(baseYear - 1, monthNum, dayNum);
+    if (prevYearCandidate) return prevYearCandidate;
+  }
+  return candidate;
 }
 
 function extractDate(rawLine: string, fallback: string): string {
@@ -169,10 +199,10 @@ function extractDate(rawLine: string, fallback: string): string {
     if (valid) return valid;
   }
 
-  // Priority 4: MM月DD日
+  // Priority 4: MM月DD日 (with automatic cross-year rollover so Dec seen in Jan maps to previous year)
   const md = text.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
   if (md) {
-    const valid = formatValidDate(fallback.slice(0, 4), md[1], md[2]);
+    const valid = resolveMonthDayYear(Number(md[1]), Number(md[2]), fallback);
     if (valid) return valid;
   }
   return fallback;
@@ -512,7 +542,8 @@ function parseBankStatementScreenshot(
       const mNum = Number(fullMdLine[1]);
       const dNum = Number(fullMdLine[2]);
       if (mNum >= 1 && mNum <= 12 && dNum >= 1 && dNum <= 31) {
-        currentYearMonth = `${currentYearMonth.slice(0, 4)}-${String(mNum).padStart(2, '0')}`;
+        const resolved = resolveMonthDayYear(mNum, dNum, `${currentYearMonth}-28` > fallbackDate ? fallbackDate : `${currentYearMonth}-28`);
+        currentYearMonth = resolved ? resolved.slice(0, 7) : `${currentYearMonth.slice(0, 4)}-${String(mNum).padStart(2, '0')}`;
         currentDay = dNum;
         continue;
       }
@@ -538,7 +569,8 @@ function parseBankStatementScreenshot(
           const mNum = Number(mdCell[1]);
           const dNum = Number(mdCell[2]);
           if (mNum >= 1 && mNum <= 12 && dNum >= 1 && dNum <= 31) {
-            currentYearMonth = `${currentYearMonth.slice(0, 4)}-${String(mNum).padStart(2, '0')}`;
+            const resolved = resolveMonthDayYear(mNum, dNum, `${currentYearMonth}-28` > fallbackDate ? fallbackDate : `${currentYearMonth}-28`);
+            currentYearMonth = resolved ? resolved.slice(0, 7) : `${currentYearMonth.slice(0, 4)}-${String(mNum).padStart(2, '0')}`;
             currentDay = dNum;
             continue;
           }
@@ -788,7 +820,8 @@ export function parseNotificationsLocally(
   rawInput: string,
   members: string[],
   defaultLedger: string,
-  forcedSource?: Exclude<EntrySource, 'recurring'>
+  forcedSource?: Exclude<EntrySource, 'recurring'>,
+  fallbackDateOverride?: string
 ): LocalParsedDraft[] {
   const rawLines = rawInput
     .split(/\r?\n+/)
@@ -799,7 +832,10 @@ export function parseNotificationsLocally(
     if (stmt.length > 0) return stmt;
   }
 
-  const fallbackDate = todayIso();
+  const fallbackDate =
+    fallbackDateOverride && /^\d{4}-\d{2}-\d{2}$/.test(fallbackDateOverride)
+      ? fallbackDateOverride
+      : todayIso();
   const segments = rawLines
     .map((s) => stripColorTags(s).replace(/^\s*\d{1,2}(?:[、)）]|\.(?!\d))\s*/, '').trim())
     .filter((s) => s.length >= 3);

@@ -120,7 +120,7 @@ async function createApp() {
 
       const systemInstruction = [
         '你是中国家庭流水账本的智能账单解析助手。',
-        `今天日期是 ${today}。若文本或图片中没有明确年份，请按最近合理年份（默认 ${today.slice(0, 4)}）补全 YYYY-MM-DD；没有日期则填 ${today}。`,
+        `今天日期是 ${today}。若文本或图片中没有明确年份，请按最近合理年份补全 YYYY-MM-DD（若只有月日且晚于今天，例如今天是1月初而账单写12月31日，务必归为上一年）；没有日期则填 ${today}。`,
         `支出类别只能从以下选择：${EXPENSE_CATEGORIES.join('、')}。`,
         `收入类别只能从以下选择：${INCOME_CATEGORIES.join('、')}。`,
         `来源 source 只能从以下选择：wechat（微信）、alipay（支付宝）、sms（短信）、bank（银行通知）、receipt（小票/截图）。`,

@@ -124,57 +124,57 @@ export function HomeView({
     {
       label: '全部流水',
       icon: BookOpen,
-      tile: 'bg-[#E9F4EE] text-[#1B6B50]',
+      tile: 'bg-[#E3F3EA] text-[#146546] border border-[#BDE0CD]',
       onClick: onOpenLedger,
     },
     {
       label: '自动记账',
       icon: Zap,
-      tile: 'bg-[#FBF3E7] text-[#A15C1B]',
+      tile: 'bg-[#FEF3DF] text-[#B45309] border border-[#F5D6A0]',
       onClick: onOpenPending,
     },
     {
       label: '多人AA',
       icon: Users,
-      tile: 'bg-[#EBF3F2] text-[#1F5E5B]',
+      tile: 'bg-[#E7F1FE] text-[#1D4ED8] border border-[#C2DAFA]',
       onClick: onOpenAA,
     },
     {
       label: '统计复盘',
       icon: PieChart,
-      tile: 'bg-[#EEF2F0] text-[#355248]',
+      tile: 'bg-[#EFEAFE] text-[#5B21B6] border border-[#D4C7FA]',
       onClick: onOpenAnalytics,
     },
     {
       label: '拍小票',
       icon: Camera,
-      tile: 'bg-[#FBF3E7] text-[#A15C1B]',
+      tile: 'bg-[#FDECE7] text-[#C2410C] border border-[#F7CBBF]',
       onClick: onQuickCamera,
     },
     {
       label: '识截图',
       icon: ImageIcon,
-      tile: 'bg-[#E9F4EE] text-[#1B6B50]',
+      tile: 'bg-[#E3F4F3] text-[#0F766E] border border-[#B7E1DE]',
       onClick: onQuickGallery,
     },
     {
       label: '固定账单',
       icon: Repeat,
-      tile: 'bg-[#EBF3F2] text-[#1F5E5B]',
+      tile: 'bg-[#FBEBF2] text-[#BE185D] border border-[#F1C4D7]',
       onClick: onOpenSettings,
     },
     {
       label: '导出账单',
       icon: Download,
-      tile: 'bg-[#F2F4F1] text-[#47544D]',
+      tile: 'bg-[#ECEFF3] text-[#334155] border border-[#CBD5E1]',
       onClick: () => exportTransactionsToCsv(monthTransactions, `家流水-${selectedMonth}.csv`),
     },
   ];
 
   return (
-    <div className="space-y-4">
-      {/* Top Integrated Emerald Header Band (inspired by 图1 & 图2 flagship utility layout) */}
-      <section className="hero-ledger-surface -mx-4 -mt-4 px-4 pt-3 pb-6 rounded-b-[28px] text-white">
+    <div className="space-y-3.5">
+      {/* Top Integrated Emerald Header Band */}
+      <section className="hero-ledger-surface -mx-4 -mt-4 px-4 pt-2.5 pb-4 rounded-b-[24px] text-white">
         {/* Brand row */}
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -210,19 +210,19 @@ export function HomeView({
         </div>
 
         {/* Search input bar */}
-        <form onSubmit={handleSearchSubmit} className="mt-3 relative">
-          <Search className="w-4 h-4 text-[#6B7872] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <form onSubmit={handleSearchSubmit} className="mt-2.5 relative">
+          <Search className="w-4 h-4 text-[#52615A] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
             placeholder="搜索账单、商户、分类或成员…"
-            className="w-full h-11 pl-10 pr-4 rounded-full bg-white text-sm text-[#16211C] placeholder:text-[#7A8780] outline-none shadow-xs"
+            className="w-full h-10 pl-10 pr-4 rounded-full bg-white text-sm text-[#16211C] placeholder:text-[#6B7872] outline-none shadow-sm"
           />
         </form>
 
-        {/* 4 White Quick Action Icons (exact clean rhythm of 图2 top row) */}
-        <div className="mt-4 grid grid-cols-4 gap-2">
+        {/* 4 White Quick Action Icons */}
+        <div className="mt-3 grid grid-cols-4 gap-2">
           <button
             type="button"
             onClick={onAddNew}
@@ -282,9 +282,9 @@ export function HomeView({
         </button>
       )}
 
-      {/* 4x2 Clean Flagship Service Grid (matches 图2's beloved layout) */}
-      <section className="card-elevated rounded-3xl px-3 py-4">
-        <div className="grid grid-cols-4 gap-y-4 gap-x-1">
+      {/* 4x2 Clean Service Grid */}
+      <section className="card-elevated rounded-2xl px-2.5 py-3.5">
+        <div className="grid grid-cols-4 gap-y-3.5 gap-x-1">
           {gridActions.map((item) => {
             const Icon = item.icon;
             return (
@@ -292,7 +292,7 @@ export function HomeView({
                 key={item.label}
                 type="button"
                 onClick={item.onClick}
-                className="flex flex-col items-center gap-2 py-1 rounded-xl hover:bg-[#F7F9F6] active:scale-95 transition-all cursor-pointer min-w-0"
+                className="flex flex-col items-center gap-1.5 py-1 rounded-xl hover:bg-[#F3F7F2] active:scale-95 transition-all cursor-pointer min-w-0"
               >
                 <span className={`w-11 h-11 rounded-2xl flex items-center justify-center ${item.tile}`}>
                   <Icon className="w-5 h-5" />
@@ -306,70 +306,74 @@ export function HomeView({
         </div>
       </section>
 
-      {/* Clean White Monthly Summary Anchor Card */}
-      <section className="card-elevated rounded-3xl p-5">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs text-[#6B7872]">{settings.householdName} · 本月结余</p>
-            <p
-              className={`mt-1 text-3xl font-bold tracking-tight tabular-nums truncate ${
-                monthTotals.net >= 0 ? 'text-[#16211C]' : 'text-[#B42318]'
-              }`}
-            >
-              {formatMoney(monthTotals.net, settings.hideAmounts)}
-            </p>
-          </div>
-          <div className="flex items-center gap-0.5 bg-[#F2F5F1] rounded-xl p-0.5 shrink-0">
+      {/* Focal Monthly Summary Card (Circle 1: compact height + crisp jade-tinted frame) */}
+      <section className="rounded-2xl p-3.5 bg-gradient-to-br from-[#EAF6EF] via-[#F4FAF6] to-white border-[1.5px] border-[#96C3AE] shadow-[0_3px_12px_-4px_rgba(20,101,70,0.2)]">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs font-bold text-[#14533E] inline-flex items-center gap-1.5 min-w-0 truncate">
+            <span className="w-1 h-3.5 rounded-full bg-[#1B6B50] shrink-0" aria-hidden="true" />
+            {settings.householdName} · 本月结余
+          </p>
+          <div className="flex items-center gap-0.5 bg-white border border-[#9EC3B1] rounded-xl p-0.5 shrink-0 shadow-[0_1px_2px_rgba(20,101,70,0.08)]">
             <button
               type="button"
               onClick={() => onChangeMonth(shiftMonth(selectedMonth, -1))}
               aria-label="上个月"
-              className="min-h-[34px] min-w-[30px] flex items-center justify-center rounded-lg text-[#3E4944] hover:bg-white cursor-pointer"
+              className="min-h-[28px] min-w-[26px] flex items-center justify-center rounded-lg text-[#14533E] hover:bg-[#E7F4EE] cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="px-1 text-xs font-semibold text-[#16211C] tabular-nums whitespace-nowrap">
+            <span className="px-1.5 text-xs font-bold text-[#0F3B2D] tabular-nums whitespace-nowrap">
               {yearNum}.{String(monthNum).padStart(2, '0')}
             </span>
             <button
               type="button"
               onClick={() => onChangeMonth(shiftMonth(selectedMonth, 1))}
               aria-label="下个月"
-              className="min-h-[34px] min-w-[30px] flex items-center justify-center rounded-lg text-[#3E4944] hover:bg-white cursor-pointer"
+              className="min-h-[28px] min-w-[26px] flex items-center justify-center rounded-lg text-[#14533E] hover:bg-[#E7F4EE] cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        <div className="mt-4 pt-3.5 border-t border-[#EFF2EE] grid grid-cols-2 gap-4">
-          <div>
-            <p className="text-xs text-[#6B7872]">本月收入</p>
-            <p className="mt-0.5 text-lg font-bold text-[#1B6B50] tabular-nums truncate">
-              {formatMoney(monthTotals.income, settings.hideAmounts)}
-            </p>
-          </div>
-          <div>
-            <p className="text-xs text-[#6B7872]">本月支出</p>
-            <p className="mt-0.5 text-lg font-bold text-[#16211C] tabular-nums truncate">
-              {formatMoney(monthTotals.expense, settings.hideAmounts)}
-            </p>
+        <div className="mt-2.5 flex items-end justify-between gap-3">
+          <p
+            className={`text-2xl sm:text-[26px] leading-none font-extrabold tracking-tight tabular-nums truncate ${
+              monthTotals.net >= 0 ? 'text-[#0F3B2D]' : 'text-[#B42318]'
+            }`}
+          >
+            {formatMoney(monthTotals.net, settings.hideAmounts)}
+          </p>
+          <div className="flex items-center gap-3.5 text-right shrink-0">
+            <div>
+              <p className="text-[11px] text-[#4C6459] leading-tight">收入</p>
+              <p className="text-sm font-bold text-[#146546] tabular-nums leading-tight mt-0.5">
+                {formatMoney(monthTotals.income, settings.hideAmounts)}
+              </p>
+            </div>
+            <div className="h-6 w-px bg-[#CBE0D5]" aria-hidden="true" />
+            <div>
+              <p className="text-[11px] text-[#4C6459] leading-tight">支出</p>
+              <p className="text-sm font-bold text-[#16211C] tabular-nums leading-tight mt-0.5">
+                {formatMoney(monthTotals.expense, settings.hideAmounts)}
+              </p>
+            </div>
           </div>
         </div>
 
         {settings.monthlyBudget > 0 && (
-          <div className="mt-3.5">
-            <div className="flex items-center justify-between text-xs text-[#6B7872] mb-1.5">
-              <span className="tabular-nums">
-                预算 {formatMoney(settings.monthlyBudget, settings.hideAmounts)}
+          <div className="mt-2.5 pt-2 border-t border-[#CDE2D7]">
+            <div className="flex items-center justify-between text-[11px] text-[#3F594D] mb-1">
+              <span className="tabular-nums font-medium">
+                月度预算 {formatMoney(settings.monthlyBudget, settings.hideAmounts)}
               </span>
-              <span className={`tabular-nums font-medium ${overBudget ? 'text-[#B42318]' : 'text-[#1B6B50]'}`}>
+              <span className={`tabular-nums font-bold ${overBudget ? 'text-[#B42318]' : 'text-[#146546]'}`}>
                 {overBudget
                   ? `超支 ${formatMoney(monthTotals.expense - settings.monthlyBudget, settings.hideAmounts)}`
                   : `已用 ${budgetRatio.toFixed(0)}%`}
               </span>
             </div>
-            <div className="h-2 rounded-full bg-[#EEF1EC] overflow-hidden">
+            <div className="h-1.5 rounded-full bg-[#CEE2D7] overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
                   overBudget ? 'bg-[#D92D20]' : 'bg-[#1B6B50]'
@@ -381,24 +385,27 @@ export function HomeView({
         )}
       </section>
 
-      {/* 2 Highlight Cards harmonized to Ink & Jade palette */}
-      <section className="grid grid-cols-2 gap-3">
+      {/* 2 Highlight Feature Cards (Circles 2 & 3: compact horizontal, tinted surface & crisp colored borders) */}
+      <section className="grid grid-cols-2 gap-2.5">
         <button
           type="button"
           onClick={onOpenAA}
-          className="card-elevated rounded-2xl p-4 text-left flex flex-col justify-between gap-2.5 hover:bg-[#FAFBF9] active:scale-[0.98] transition-all cursor-pointer"
+          className="rounded-2xl p-3 bg-gradient-to-br from-[#EAF3FF] to-[#F7FAFF] border-[1.5px] border-[#9EC2F3] shadow-[0_2px_10px_-4px_rgba(29,78,216,0.2)] hover:border-[#6EA2EA] active:scale-[0.98] transition-all text-left flex items-center gap-2.5 cursor-pointer min-w-0"
         >
-          <span className="w-9 h-9 rounded-xl bg-[#EBF3F2] text-[#1F5E5B] flex items-center justify-center">
-            <Users className="w-4 h-4" />
+          <span className="w-9 h-9 rounded-xl bg-[#1D4ED8] text-white flex items-center justify-center shrink-0 shadow-xs">
+            <Users className="w-[18px] h-[18px]" />
           </span>
-          <div>
-            <p className="text-sm font-semibold text-[#16211C]">多人AA清账</p>
-            <p className="text-xs text-[#6B7872] mt-0.5 leading-snug">
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-bold text-[#153175] truncate flex items-center justify-between gap-0.5">
+              <span className="truncate">多人AA清账</span>
+              <ChevronRight className="w-3.5 h-3.5 text-[#3B6DD8] shrink-0" />
+            </p>
+            <p className="text-[11px] text-[#3F5888] mt-0.5 truncate">
               {aaGroupCount === 0
-                ? '出游聚餐平摊算账'
+                ? '聚餐出游平摊'
                 : aaUnsettledCount > 0
-                  ? `${aaUnsettledCount} 笔转账待清账`
-                  : `${aaGroupCount} 个群已全部结清`}
+                  ? `${aaUnsettledCount} 笔待清账`
+                  : `${aaGroupCount} 群已结清`}
             </p>
           </div>
         </button>
@@ -406,28 +413,31 @@ export function HomeView({
         <button
           type="button"
           onClick={onOpenAnalytics}
-          className="card-elevated rounded-2xl p-4 text-left flex flex-col justify-between gap-2.5 hover:bg-[#FAFBF9] active:scale-[0.98] transition-all cursor-pointer"
+          className="rounded-2xl p-3 bg-gradient-to-br from-[#F2EEFF] to-[#FAF8FF] border-[1.5px] border-[#BCA9F2] shadow-[0_2px_10px_-4px_rgba(91,33,182,0.2)] hover:border-[#977EE9] active:scale-[0.98] transition-all text-left flex items-center gap-2.5 cursor-pointer min-w-0"
         >
-          <span className="w-9 h-9 rounded-xl bg-[#EEF2F0] text-[#355248] flex items-center justify-center">
-            <PieChart className="w-4 h-4" />
+          <span className="w-9 h-9 rounded-xl bg-[#5B21B6] text-white flex items-center justify-center shrink-0 shadow-xs">
+            <PieChart className="w-[18px] h-[18px]" />
           </span>
-          <div>
-            <p className="text-sm font-semibold text-[#16211C]">季度与年度复盘</p>
-            <p className="text-xs text-[#6B7872] mt-0.5 leading-snug">
-              图表看清钱花去哪了
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-bold text-[#37176D] truncate flex items-center justify-between gap-0.5">
+              <span className="truncate">季度与年度</span>
+              <ChevronRight className="w-3.5 h-3.5 text-[#6D3EC7] shrink-0" />
+            </p>
+            <p className="text-[11px] text-[#574382] mt-0.5 truncate">
+              看清钱花去哪
             </p>
           </div>
         </button>
       </section>
 
-      {/* Clean Recent Transactions Preview */}
-      <section className="card-elevated rounded-3xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-[#F0F3EE] flex items-center justify-between">
+      {/* Recent Transactions Preview with clear borders and cross-year dates */}
+      <section className="card-elevated rounded-2xl overflow-hidden">
+        <div className="px-4 py-3 bg-[#F2F6F1] border-b border-[#D5DFD6] flex items-center justify-between">
           <h2 className="text-sm font-semibold text-[#16211C]">最近流水</h2>
           <button
             type="button"
             onClick={onOpenLedger}
-            className="text-xs font-medium text-[#1B6B50] inline-flex items-center gap-0.5 cursor-pointer"
+            className="text-xs font-semibold text-[#146546] inline-flex items-center gap-0.5 cursor-pointer"
           >
             全部明细 <ChevronRight className="w-3.5 h-3.5" />
           </button>
@@ -435,7 +445,7 @@ export function HomeView({
 
         {recentItems.length === 0 ? (
           <div className="p-6 text-center">
-            <div className="w-28 h-20 mx-auto mb-3 rounded-2xl overflow-hidden bg-[#F1F3EF]">
+            <div className="w-28 h-20 mx-auto mb-3 rounded-2xl overflow-hidden bg-[#E6ECE5] border border-[#CFD8CF]">
               <img
                 src={EMPTY_IMAGE_URL}
                 alt="空白记账本"
@@ -444,7 +454,7 @@ export function HomeView({
               />
             </div>
             <p className="text-sm font-semibold text-[#16211C]">还没有记账记录</p>
-            <p className="text-xs text-[#6B7872] mt-1">
+            <p className="text-xs text-[#52615A] mt-1">
               可点上方“拍小票/识截图”自动导入，或先载入示例体验
             </p>
             <div className="mt-4 flex items-center justify-center gap-2.5">
@@ -460,7 +470,7 @@ export function HomeView({
                   type="button"
                   onClick={handleSeed}
                   disabled={seeding}
-                  className="min-h-[40px] px-4 rounded-xl bg-white border border-[#DCE2DA] text-[#16211C] text-xs font-medium cursor-pointer disabled:opacity-60"
+                  className="min-h-[40px] px-4 rounded-xl bg-white border border-[#C3CEC4] text-[#16211C] text-xs font-medium cursor-pointer disabled:opacity-60"
                 >
                   {seeding ? '载入中…' : '载入示例'}
                 </button>
@@ -468,24 +478,24 @@ export function HomeView({
             </div>
           </div>
         ) : (
-          <div className="divide-y divide-[#F0F3EE]">
+          <div className="divide-y divide-[#DCE4DC]">
             {recentItems.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => onEdit(item)}
-                className="w-full px-5 py-3.5 text-left flex items-center gap-3 hover:bg-[#FAFBF9] active:bg-[#F1F4F0] transition-colors cursor-pointer"
+                className="w-full px-4 py-3 text-left flex items-center gap-3 hover:bg-[#F5F8F5] active:bg-[#EBF0EA] transition-colors cursor-pointer"
               >
                 <CategoryIcon category={item.category} size="md" />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-[#16211C] truncate">{item.title}</p>
-                  <p className="text-xs text-[#6B7872] mt-0.5 truncate">
-                    {formatShortDate(item.date)} · {item.category} · {SOURCE_LABELS[item.source] || item.source}
+                  <p className="text-xs text-[#52615A] mt-0.5 truncate">
+                    {formatShortDate(item.date, true)} · {item.category} · {SOURCE_LABELS[item.source] || item.source}
                   </p>
                 </div>
                 <span
                   className={`text-sm font-bold tabular-nums whitespace-nowrap shrink-0 ${
-                    item.type === 'income' ? 'text-[#1B6B50]' : 'text-[#16211C]'
+                    item.type === 'income' ? 'text-[#146546]' : 'text-[#16211C]'
                   }`}
                 >
                   {item.type === 'income' ? '+' : '-'}

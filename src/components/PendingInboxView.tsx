@@ -33,7 +33,7 @@ import {
   SAMPLE_NOTIFICATIONS,
   SOURCE_LABELS,
 } from '../constants';
-import { formatMoney, parseCsvBills, todayIso } from '../lib/format';
+import { formatMoney, parseCsvBills, timestampToLocalIso, todayIso } from '../lib/format';
 import { parseNotificationsLocally, parseReceiptOrScreenshotText } from '../lib/localParser';
 import { deduplicateDrafts, findDuplicateTransactions } from '../lib/dedup';
 import {
@@ -246,7 +246,8 @@ export function PendingInboxView({
           `${ev.title ? `${ev.title} ` : ''}${ev.text}`,
           settings.members,
           settings.ledgers[0] || '日常家庭账',
-          ev.source
+          ev.source,
+          timestampToLocalIso(ev.timestamp)
         );
         collected.push(...parsed);
       }
@@ -623,7 +624,7 @@ export function PendingInboxView({
       title: '微信支付与红包',
       desc: '消费、零钱/零钱通、微信红包、收款助手',
       icon: MessageCircle,
-      iconBg: 'bg-[#E9F4EE] text-[#1B6B50]',
+      iconBg: 'bg-[#E3F3EA] text-[#146546] border border-[#BDE0CD]',
       ready: nativeStatus.notificationListenerEnabled,
       actionLabel: nativeStatus.notificationListenerEnabled ? '已授权' : '去开启通知权限',
       onAction: handleOpenNotifSettings,
@@ -633,7 +634,7 @@ export function PendingInboxView({
       title: '支付宝',
       desc: '付款、花呗扣款、余额宝与收钱提醒',
       icon: Wallet,
-      iconBg: 'bg-[#EBF3F2] text-[#1F5E5B]',
+      iconBg: 'bg-[#E7F1FE] text-[#1D4ED8] border border-[#C2DAFA]',
       ready: nativeStatus.notificationListenerEnabled,
       actionLabel: nativeStatus.notificationListenerEnabled ? '已授权' : '去开启通知权限',
       onAction: handleOpenNotifSettings,
@@ -643,7 +644,7 @@ export function PendingInboxView({
       title: '银行短信通知',
       desc: '工资/转入/汇入/房贷扣款与补扫收件箱',
       icon: Mail,
-      iconBg: 'bg-[#FBF3E7] text-[#A15C1B]',
+      iconBg: 'bg-[#FEF3DF] text-[#B45309] border border-[#F5D6A0]',
       ready: nativeStatus.smsPermissionGranted || nativeStatus.notificationListenerEnabled,
       actionLabel: nativeStatus.smsPermissionGranted ? '已授权' : '开启短信权限',
       onAction: handleRequestSms,
@@ -653,7 +654,7 @@ export function PendingInboxView({
       title: '各银行 App 动账',
       desc: '工/建/农/中/招/交/邮储等推送通知',
       icon: Building2,
-      iconBg: 'bg-[#EEF2F0] text-[#355248]',
+      iconBg: 'bg-[#EFEAFE] text-[#5B21B6] border border-[#D4C7FA]',
       ready: nativeStatus.notificationListenerEnabled,
       actionLabel: nativeStatus.notificationListenerEnabled ? '已授权' : '去开启通知权限',
       onAction: handleOpenNotifSettings,
@@ -663,7 +664,7 @@ export function PendingInboxView({
   return (
     <div className="space-y-4">
       {/* Compact Harmonized 4-Channel Auto-Capture Hero Panel */}
-      <section className="hero-ledger-surface rounded-3xl p-4 sm:p-5 text-white">
+      <section className="hero-ledger-surface rounded-2xl p-4 text-white">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-base sm:text-lg font-bold tracking-tight flex items-center gap-1.5">
@@ -942,7 +943,7 @@ export function PendingInboxView({
       </section>
 
       {/* Honest note on WeChat 1-on-1 red packets where WeChat hides amounts */}
-      <div className="rounded-2xl bg-[#F7F9F7] border border-[#E5EAE4] px-3.5 py-2.5 text-xs text-[#4C5953] leading-relaxed">
+      <div className="rounded-2xl bg-white border border-[#CFD8CF] px-3.5 py-2.5 text-xs text-[#3D4B44] leading-relaxed shadow-[0_1px_2px_rgba(22,33,28,0.04)]">
         <span className="font-semibold text-[#16211C]">关于微信红包小提示：</span>
         “微信支付/收款助手/已存入零钱”通知会自动抓取；若是私聊里收到的红包，微信系统通知默认隐藏金额，可顺手截一张“零钱明细”点下方<strong>选截图识账</strong>补齐。
       </div>

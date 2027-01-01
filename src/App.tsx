@@ -57,7 +57,13 @@ import {
   TransactionRecord,
 } from './types';
 import { buildDemoSeedData, FAMILY_TYPE_OPTIONS } from './constants';
-import { currentMonthKey, sanitizeId, todayIso } from './lib/format';
+import {
+  clampDayToMonth,
+  currentMonthKey,
+  sanitizeId,
+  timestampToLocalIso,
+  todayIso,
+} from './lib/format';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { WelcomeScreen } from './components/WelcomeScreen';
 import { HomeView } from './components/HomeView';
@@ -236,7 +242,8 @@ function LedgerApp() {
             `${ev.title ? `${ev.title} ` : ''}${ev.text}`,
             curSettings.members,
             curSettings.ledgers[0] || '日常家庭账',
-            ev.source
+            ev.source,
+            timestampToLocalIso(ev.timestamp)
           )
         );
         saveAutoCapturePrefs({
@@ -846,7 +853,7 @@ function LedgerApp() {
         amount: item.amount,
         category: item.category,
         title: item.title,
-        date: item.date,
+        date: /^\d{4}-\d{2}-\d{2}$/.test(item.date) ? item.date : todayIso(),
         member: item.member,
         scope: item.scope,
         ledger: item.ledger,
@@ -947,8 +954,7 @@ function LedgerApp() {
 
   const handlePostRecurring = async (bill: RecurringBillRecord) => {
     const monthKey = selectedMonth || currentMonthKey();
-    const dayStr = String(bill.dayOfMonth).padStart(2, '0');
-    const postDate = `${monthKey}-${dayStr}`;
+    const postDate = clampDayToMonth(monthKey, bill.dayOfMonth);
 
     if (localMode) {
       const tx: TransactionRecord = {
@@ -1175,10 +1181,10 @@ function LedgerApp() {
   };
 
   return (
-    <div className="min-h-screen bg-[#E6ECE5] text-[#16211C] flex justify-center">
-      <div className="w-full max-w-[460px] min-h-screen bg-[#F4F6F3] flex flex-col relative sm:shadow-[0_0_48px_-12px_rgba(22,33,28,0.18)]">
+    <div className="min-h-screen bg-[#DCE4DC] text-[#16211C] flex justify-center">
+      <div className="w-full max-w-[460px] min-h-screen bg-[#EAEFE9] flex flex-col relative sm:shadow-[0_0_48px_-12px_rgba(22,33,28,0.22)]">
         {tab !== 'home' && (
-          <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-[#E5EAE4] no-print">
+          <header className="sticky top-0 z-30 h-14 bg-white border-b border-[#CBD5CC] no-print">
             <div className="h-full px-3 flex items-center justify-between gap-3">
               <div className="flex items-center gap-1 min-w-0">
                 <button
@@ -1334,7 +1340,7 @@ function LedgerApp() {
           )}
         </main>
 
-        <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] z-40 bg-white/95 backdrop-blur-md border-t border-[#E5EAE4] pb-safe no-print">
+        <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] z-40 bg-white border-t border-[#CBD5CC] shadow-[0_-4px_16px_-10px_rgba(22,33,28,0.16)] pb-safe no-print">
           <div className="grid grid-cols-5 items-center h-[60px]">
             <button
               type="button"

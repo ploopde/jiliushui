@@ -1,4 +1,6 @@
 import {
+  ArrowDownLeft,
+  ArrowUpRight,
   Baby,
   BadgeDollarSign,
   Banknote,
@@ -46,7 +48,7 @@ const CATEGORY_MAP: Record<string, CategoryStyle> = {
   人情往来: { icon: Gift, bg: 'bg-[#FDF0F0]', fg: 'text-[#B91C1C]', chart: '#E11D48' },
   服饰美妆: { icon: Shirt, bg: 'bg-[#F4EFF8]', fg: 'text-[#7E22CE]', chart: '#9333EA' },
   买房大额: { icon: Building2, bg: 'bg-[#EAECEF]', fg: 'text-[#334155]', chart: '#334155' },
-  其他支出: { icon: MoreHorizontal, bg: 'bg-[#F1F3EF]', fg: 'text-[#5D6963]', chart: '#64748B' },
+  其他支出: { icon: ArrowUpRight, bg: 'bg-[#F6EDE2]', fg: 'text-[#9A5316]', chart: '#B45309' },
   // Income
   工资薪金: { icon: Briefcase, bg: 'bg-[#E7F4EE]', fg: 'text-[#1F6E54]', chart: '#1F6E54' },
   经营副业: { icon: BadgeDollarSign, bg: 'bg-[#E6F4EA]', fg: 'text-[#15803D]', chart: '#16A34A' },
@@ -55,7 +57,7 @@ const CATEGORY_MAP: Record<string, CategoryStyle> = {
   人情礼金: { icon: Gift, bg: 'bg-[#FEF3E7]', fg: 'text-[#B45309]', chart: '#D97706' },
   租金收入: { icon: Banknote, bg: 'bg-[#E9F4EE]', fg: 'text-[#166534]', chart: '#15803D' },
   咨询讲课收入: { icon: Presentation, bg: 'bg-[#EEF2FF]', fg: 'text-[#4338CA]', chart: '#4F46E5' },
-  其他收入: { icon: MoreHorizontal, bg: 'bg-[#F1F3EF]', fg: 'text-[#5D6963]', chart: '#64748B' },
+  其他收入: { icon: ArrowDownLeft, bg: 'bg-[#E3F3EA]', fg: 'text-[#146546]', chart: '#1B6B50' },
 };
 
 const DEFAULT_STYLE: CategoryStyle = {
@@ -86,8 +88,8 @@ export function CategoryIcon({
         : 'w-10 h-10 rounded-xl';
   const iconCls = size === 'sm' ? 'w-4 h-4' : size === 'lg' ? 'w-5 h-5' : 'w-[18px] h-[18px]';
   return (
-    <span className={`${boxCls} ${style.bg} ${style.fg} inline-flex items-center justify-center shrink-0`}>
-      <Icon className={iconCls} strokeWidth={2} />
+    <span className={`${boxCls} ${style.bg} ${style.fg} ring-1 ring-inset ring-black/[0.08] inline-flex items-center justify-center shrink-0`}>
+      <Icon className={iconCls} strokeWidth={2.1} />
     </span>
   );
 }

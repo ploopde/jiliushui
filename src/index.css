@@ -2,16 +2,16 @@
 
 @theme {
   --font-sans: "Manrope", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
-  --color-canvas: #f4f6f3;
+  --color-canvas: #eaefe9;
   --color-surface: #ffffff;
-  --color-line: #e6eae4;
+  --color-line: #cbd5cc;
   --color-ink: #16211c;
-  --color-muted: #5f6c66;
+  --color-muted: #52615a;
   --color-accent: #1b6b50;
   --color-accent-hover: #14533e;
-  --color-accent-soft: #e9f4ee;
+  --color-accent-soft: #e3f3ea;
   --color-expense: #b45309;
-  --color-expense-soft: #fef6ec;
+  --color-expense-soft: #fef3df;
   --color-danger: #b42318;
 }
 
@@ -41,15 +41,16 @@
 
 .card-elevated {
   background-color: #ffffff;
-  border: 1px solid rgba(22, 33, 28, 0.055);
+  border: 1px solid #cbd5cc;
   box-shadow:
-    0 1px 2px rgba(22, 33, 28, 0.025),
-    0 8px 24px -18px rgba(22, 33, 28, 0.1);
+    0 1px 3px rgba(22, 33, 28, 0.06),
+    0 8px 20px -12px rgba(22, 33, 28, 0.16);
 }
 
 .hero-ledger-surface {
-  background: linear-gradient(145deg, #124032 0%, #1a664c 58%, #217a5c 100%);
-  box-shadow: 0 14px 30px -18px rgba(18, 64, 50, 0.38);
+  background: linear-gradient(145deg, #0f3b2d 0%, #175c45 56%, #1f7458 100%);
+  border: 1px solid rgba(15, 59, 45, 0.25);
+  box-shadow: 0 10px 24px -14px rgba(15, 59, 45, 0.42);
 }
 
 .pb-safe {

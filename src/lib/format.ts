@@ -9,6 +9,26 @@ export function todayIso(): string {
   return `${y}-${m}-${d}`;
 }
 
+export function timestampToLocalIso(timestamp?: number): string {
+  if (!timestamp || !Number.isFinite(timestamp) || timestamp <= 0) {
+    return todayIso();
+  }
+  const dt = new Date(timestamp);
+  if (Number.isNaN(dt.getTime())) return todayIso();
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function clampDayToMonth(monthKey: string, dayOfMonth: number): string {
+  if (!/^\d{4}-\d{2}$/.test(monthKey)) return todayIso();
+  const [y, m] = monthKey.split('-').map(Number);
+  const maxDay = new Date(y, m, 0).getDate();
+  const safeDay = Math.max(1, Math.min(maxDay, Math.floor(dayOfMonth) || 1));
+  return `${monthKey}-${String(safeDay).padStart(2, '0')}`;
+}
+
 export function currentMonthKey(): string {
   return todayIso().slice(0, 7);
 }
@@ -27,11 +47,15 @@ export function formatMoney(value: number, hideAmounts = false, showSign = false
   return value < 0 ? `-¥${formatted}` : `¥${formatted}`;
 }
 
-export function formatShortDate(dateStr: string): string {
+export function formatShortDate(dateStr: string, showYearIfDifferent = false): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr;
   const [y, m, d] = dateStr.split('-').map(Number);
   const dt = new Date(y, m - 1, d);
   const weekDays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  const currentYear = new Date().getFullYear();
+  if (showYearIfDifferent && y !== currentYear) {
+    return `${y}年${m}月${d}日 ${weekDays[dt.getDay()]}`;
+  }
   return `${m}月${d}日 ${weekDays[dt.getDay()]}`;
 }
 

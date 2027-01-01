@@ -236,85 +236,86 @@ export function TransactionListView({
   return (
     <div className={`space-y-4 ${selectMode && selectedIds.size > 0 ? 'pb-20' : ''}`}>
       <div className="space-y-4 min-w-0">
-          {/* Elevated Hero Emerald Balance Card */}
-          <section className="hero-ledger-surface relative rounded-3xl p-5 sm:p-6 text-white overflow-hidden">
-            {/* Subtle decorative ledger wave */}
+          {/* Compact Hero Emerald Balance Card proportioned for portrait mobile */}
+          <section className="hero-ledger-surface relative rounded-2xl p-4 text-white overflow-hidden">
+            {/* Subtle decorative ledger arcs */}
             <svg
               aria-hidden="true"
-              className="pointer-events-none absolute -right-10 -top-12 w-64 h-64 opacity-[0.12]"
+              className="pointer-events-none absolute -right-8 -top-10 w-44 h-44 opacity-[0.1]"
               viewBox="0 0 200 200"
               fill="none"
             >
-              <circle cx="110" cy="90" r="78" stroke="white" strokeWidth="1.5" />
-              <circle cx="110" cy="90" r="54" stroke="white" strokeWidth="1.5" />
-              <circle cx="110" cy="90" r="30" stroke="white" strokeWidth="1.5" />
+              <circle cx="115" cy="85" r="74" stroke="white" strokeWidth="1.5" />
+              <circle cx="115" cy="85" r="50" stroke="white" strokeWidth="1.5" />
+              <circle cx="115" cy="85" r="28" stroke="white" strokeWidth="1.5" />
             </svg>
 
-            <div className="relative flex items-center justify-between gap-3">
-              <div className="flex items-center gap-1 bg-white/12 rounded-xl p-0.5">
+            <div className="relative flex items-center justify-between gap-2">
+              <div className="flex items-center gap-0.5 bg-white/14 border border-white/25 rounded-xl p-0.5">
                 <button
                   type="button"
                   onClick={() => onChangeMonth(shiftMonth(selectedMonth, -1))}
                   aria-label="上个月"
-                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg hover:bg-white/15 transition-colors cursor-pointer"
+                  className="min-h-[30px] min-w-[30px] flex items-center justify-center rounded-lg hover:bg-white/15 transition-colors cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
-                <span className="px-2 text-sm font-semibold tabular-nums whitespace-nowrap">
+                <span className="px-2 text-xs sm:text-sm font-semibold tabular-nums whitespace-nowrap">
                   {yearNum}年{monthNum}月
                 </span>
                 <button
                   type="button"
                   onClick={() => onChangeMonth(shiftMonth(selectedMonth, 1))}
                   aria-label="下个月"
-                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg hover:bg-white/15 transition-colors cursor-pointer"
+                  className="min-h-[30px] min-w-[30px] flex items-center justify-center rounded-lg hover:bg-white/15 transition-colors cursor-pointer"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
-              <span className="text-xs text-white/80 tabular-nums whitespace-nowrap">
+              <span className="text-xs text-white/85 tabular-nums whitespace-nowrap">
                 {settings.householdName} · {monthTransactions.length} 笔
               </span>
             </div>
 
-            <div className="relative mt-5">
-              <p className="text-xs text-white/75">本月结余</p>
-              <p className="mt-1 text-3xl sm:text-4xl font-bold tracking-tight tabular-nums">
-                {formatMoney(monthTotals.net, settings.hideAmounts)}
-              </p>
-            </div>
-
-            <div className="relative mt-5 pt-4 border-t border-white/15 grid grid-cols-2 gap-4">
-              <div>
-                <p className="text-xs text-white/75">本月收入</p>
-                <p className="mt-1 text-lg sm:text-xl font-semibold tabular-nums truncate">
-                  {formatMoney(monthTotals.income, settings.hideAmounts)}
+            <div className="relative mt-3 flex items-end justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] text-white/78">本月结余</p>
+                <p className="mt-0.5 text-2xl sm:text-3xl font-bold tracking-tight tabular-nums truncate">
+                  {formatMoney(monthTotals.net, settings.hideAmounts)}
                 </p>
               </div>
-              <div>
-                <p className="text-xs text-white/75">本月支出</p>
-                <p className="mt-1 text-lg sm:text-xl font-semibold tabular-nums truncate">
-                  {formatMoney(monthTotals.expense, settings.hideAmounts)}
-                </p>
+              <div className="flex items-center gap-4 text-right shrink-0">
+                <div>
+                  <p className="text-[11px] text-white/75">收入</p>
+                  <p className="text-sm sm:text-base font-semibold tabular-nums text-[#D1FAE5]">
+                    {formatMoney(monthTotals.income, settings.hideAmounts)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-white/75">支出</p>
+                  <p className="text-sm sm:text-base font-semibold tabular-nums text-white">
+                    {formatMoney(monthTotals.expense, settings.hideAmounts)}
+                  </p>
+                </div>
               </div>
             </div>
 
             {settings.monthlyBudget > 0 && (
-              <div className="relative mt-4 pt-3 border-t border-white/12">
-                <div className="flex items-center justify-between text-xs text-white/80 mb-1.5">
+              <div className="relative mt-3 pt-2.5 border-t border-white/18">
+                <div className="flex items-center justify-between text-[11px] text-white/85 mb-1">
                   <span>
                     月度预算{' '}
                     <span className="tabular-nums font-medium text-white">
                       {formatMoney(settings.monthlyBudget, settings.hideAmounts)}
                     </span>
                   </span>
-                  <span className={`tabular-nums font-medium ${overBudget ? 'text-[#FDE68A]' : 'text-white'}`}>
+                  <span className={`tabular-nums font-semibold ${overBudget ? 'text-[#FDE68A]' : 'text-white'}`}>
                     {overBudget
                       ? `超支 ${formatMoney(monthTotals.expense - settings.monthlyBudget, settings.hideAmounts)}`
                       : `已用 ${budgetRatio.toFixed(0)}%`}
                   </span>
                 </div>
-                <div className="h-2 rounded-full bg-white/20 overflow-hidden">
+                <div className="h-1.5 rounded-full bg-white/22 overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${
                       overBudget ? 'bg-[#FCD34D]' : 'bg-white'
@@ -327,13 +328,13 @@ export function TransactionListView({
           </section>
 
           {/* Compact 4-action tactile dock */}
-          <section className="grid grid-cols-4 gap-2.5">
+          <section className="grid grid-cols-4 gap-2">
             <button
               type="button"
               onClick={onAddNew}
-              className="card-elevated rounded-2xl py-3 px-2 flex flex-col items-center gap-1.5 hover:bg-[#FAFBF9] active:scale-[0.98] transition-all cursor-pointer"
+              className="card-elevated rounded-2xl py-2.5 px-1.5 flex flex-col items-center gap-1.5 hover:bg-[#F7FAF7] active:scale-[0.98] transition-all cursor-pointer"
             >
-              <span className="w-9 h-9 rounded-xl bg-[#E9F4EE] text-[#1B6B50] flex items-center justify-center">
+              <span className="w-9 h-9 rounded-xl bg-[#E3F3EA] border border-[#BDE0CD] text-[#146546] flex items-center justify-center">
                 <Plus className="w-4 h-4" />
               </span>
               <span className="text-xs font-medium text-[#16211C] whitespace-nowrap">记一笔</span>
@@ -341,9 +342,9 @@ export function TransactionListView({
             <button
               type="button"
               onClick={onOpenPending}
-              className="card-elevated rounded-2xl py-3 px-2 flex flex-col items-center gap-1.5 hover:bg-[#FAFBF9] active:scale-[0.98] transition-all cursor-pointer"
+              className="card-elevated rounded-2xl py-2.5 px-1.5 flex flex-col items-center gap-1.5 hover:bg-[#F7FAF7] active:scale-[0.98] transition-all cursor-pointer"
             >
-              <span className="w-9 h-9 rounded-xl bg-[#FEF6EC] text-[#B45309] flex items-center justify-center">
+              <span className="w-9 h-9 rounded-xl bg-[#FEF3DF] border border-[#F5D6A0] text-[#B45309] flex items-center justify-center">
                 <Zap className="w-4 h-4" />
               </span>
               <span className="text-xs font-medium text-[#16211C] whitespace-nowrap">
@@ -353,9 +354,9 @@ export function TransactionListView({
             <button
               type="button"
               onClick={onOpenAnalytics}
-              className="card-elevated rounded-2xl py-3 px-2 flex flex-col items-center gap-1.5 hover:bg-[#FAFBF9] active:scale-[0.98] transition-all cursor-pointer"
+              className="card-elevated rounded-2xl py-2.5 px-1.5 flex flex-col items-center gap-1.5 hover:bg-[#F7FAF7] active:scale-[0.98] transition-all cursor-pointer"
             >
-              <span className="w-9 h-9 rounded-xl bg-[#EBF2FE] text-[#2563EB] flex items-center justify-center">
+              <span className="w-9 h-9 rounded-xl bg-[#E7F1FE] border border-[#C2DAFA] text-[#1D4ED8] flex items-center justify-center">
                 <PieChart className="w-4 h-4" />
               </span>
               <span className="text-xs font-medium text-[#16211C] whitespace-nowrap">季度复盘</span>
@@ -364,9 +365,9 @@ export function TransactionListView({
               type="button"
               onClick={() => exportTransactionsToCsv(filtered, `家流水-${selectedMonth}.csv`)}
               disabled={filtered.length === 0}
-              className="card-elevated rounded-2xl py-3 px-2 flex flex-col items-center gap-1.5 hover:bg-[#FAFBF9] active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
+              className="card-elevated rounded-2xl py-2.5 px-1.5 flex flex-col items-center gap-1.5 hover:bg-[#F7FAF7] active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
             >
-              <span className="w-9 h-9 rounded-xl bg-[#F1F3EF] text-[#3E4944] flex items-center justify-center">
+              <span className="w-9 h-9 rounded-xl bg-[#ECEFF3] border border-[#CBD5E1] text-[#334155] flex items-center justify-center">
                 <Download className="w-4 h-4" />
               </span>
               <span className="text-xs font-medium text-[#16211C] whitespace-nowrap">导出账单</span>
@@ -402,18 +403,18 @@ export function TransactionListView({
           {/* Search & filter bar */}
           <section className="space-y-2.5">
             <div className="relative">
-              <Search className="w-4 h-4 text-[#5F6C66] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[#52615A] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 placeholder="搜索事项、类别、备注或成员…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-full min-h-[44px] pl-10 pr-4 rounded-2xl bg-white border border-[#E6EAE4] focus:border-[#1B6B50] outline-none text-sm text-[#16211C] shadow-[0_1px_2px_rgba(22,33,28,0.02)]"
+                className="w-full min-h-[42px] pl-10 pr-4 rounded-2xl bg-white border border-[#C3CEC4] focus:border-[#1B6B50] outline-none text-sm text-[#16211C] shadow-[0_1px_2px_rgba(22,33,28,0.04)]"
               />
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center p-1 bg-[#E8ECE6] rounded-xl">
+              <div className="inline-flex items-center p-0.5 bg-[#DCE4DC] border border-[#C8D3C9] rounded-xl">
                 {(
                   [
                     ['all', '全部'],
@@ -430,8 +431,8 @@ export function TransactionListView({
                     }}
                     className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       typeFilter === val
-                        ? 'bg-white text-[#16211C] shadow-xs'
-                        : 'text-[#5F6C66] hover:text-[#16211C]'
+                        ? 'bg-white text-[#16211C] shadow-xs font-semibold'
+                        : 'text-[#44524B] hover:text-[#16211C]'
                     }`}
                   >
                     {label}
@@ -443,7 +444,7 @@ export function TransactionListView({
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
                 aria-label="按类别筛选"
-                className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white border border-[#E6EAE4] text-xs text-[#16211C] outline-none"
+                className="min-h-[34px] px-2.5 py-1 rounded-xl bg-white border border-[#C3CEC4] text-xs text-[#16211C] outline-none"
               >
                 <option value="all">全部分类</option>
                 {availableCategories.map((c) => (
@@ -457,7 +458,7 @@ export function TransactionListView({
                 value={memberFilter}
                 onChange={(e) => setMemberFilter(e.target.value)}
                 aria-label="按成员筛选"
-                className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white border border-[#E6EAE4] text-xs text-[#16211C] outline-none"
+                className="min-h-[34px] px-2.5 py-1 rounded-xl bg-white border border-[#C3CEC4] text-xs text-[#16211C] outline-none"
               >
                 <option value="all">全部成员</option>
                 {settings.members.map((m) => (
@@ -471,7 +472,7 @@ export function TransactionListView({
                 value={ledgerFilter}
                 onChange={(e) => setLedgerFilter(e.target.value)}
                 aria-label="按账本筛选"
-                className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white border border-[#E6EAE4] text-xs text-[#16211C] outline-none"
+                className="min-h-[34px] px-2.5 py-1 rounded-xl bg-white border border-[#C3CEC4] text-xs text-[#16211C] outline-none"
               >
                 <option value="all">全部账本</option>
                 {settings.ledgers.map((l) => (
@@ -485,10 +486,10 @@ export function TransactionListView({
                 <button
                   type="button"
                   onClick={toggleSelectMode}
-                  className={`min-h-[36px] px-3 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 border transition-colors whitespace-nowrap shrink-0 cursor-pointer ml-auto ${
+                  className={`min-h-[34px] px-3 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 border transition-colors whitespace-nowrap shrink-0 cursor-pointer ml-auto ${
                     selectMode
                       ? 'bg-[#FEF3F2] border-[#FECDCA] text-[#B42318]'
-                      : 'bg-white border-[#E6EAE4] text-[#33403A] hover:bg-[#F7F8F6]'
+                      : 'bg-white border-[#C3CEC4] text-[#33403A] hover:bg-[#F5F8F5]'
                   }`}
                 >
                   <CheckSquare className="w-3.5 h-3.5" />
@@ -565,22 +566,24 @@ export function TransactionListView({
             <div className="space-y-4">
               {groupedByDate.map(([dateKey, group]) => (
                 <section key={dateKey} className="card-elevated rounded-2xl overflow-hidden">
-                  <div className="px-4 sm:px-5 py-2.5 bg-[#FAFBF9] border-b border-[#EEF1EC] flex items-center justify-between text-xs text-[#5F6C66]">
-                    <span className="font-semibold text-[#33403A] tabular-nums">
+                  <div className="px-4 sm:px-5 py-2.5 bg-[#F2F6F1] border-b border-[#D5DFD6] flex items-center justify-between text-xs text-[#4A5952]">
+                    <span className="font-semibold text-[#1F2D27] tabular-nums">
                       {formatShortDate(dateKey)}
                     </span>
                     <div className="flex items-center gap-3 tabular-nums">
                       {group.income > 0 && (
-                        <span className="text-[#1B6B50] font-medium">
+                        <span className="text-[#146546] font-semibold">
                           收 {formatMoney(group.income, settings.hideAmounts)}
                         </span>
                       )}
                       {group.expense > 0 && (
-                        <span>支 {formatMoney(group.expense, settings.hideAmounts)}</span>
+                        <span className="font-medium text-[#33403A]">
+                          支 {formatMoney(group.expense, settings.hideAmounts)}
+                        </span>
                       )}
                     </div>
                   </div>
-                  <div className="divide-y divide-[#F0F3EE]">
+                  <div className="divide-y divide-[#DCE4DC]">
                     {group.items.map((item) => {
                       const isSelected = selectedIds.has(item.id);
                       const isConfirming = confirmDeleteId === item.id;

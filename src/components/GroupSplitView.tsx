@@ -25,7 +25,7 @@ import {
   makeAAId,
 } from '../lib/aaSettlement';
 import { PendingItemRecord } from '../types';
-import { formatMoney, parseCsvBills, todayIso } from '../lib/format';
+import { formatMoney, parseCsvBills, timestampToLocalIso, todayIso } from '../lib/format';
 import {
   parseNotificationsLocally,
   parseReceiptOrScreenshotText,
@@ -378,7 +378,8 @@ export function GroupSplitView({
           `${ev.title ? `${ev.title} ` : ''}${ev.text}`,
           activeGroup.members,
           activeGroup.name,
-          ev.source
+          ev.source,
+          timestampToLocalIso(ev.timestamp)
         );
         collected.push(...parsed);
       }
