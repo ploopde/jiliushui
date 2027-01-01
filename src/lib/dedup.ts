@@ -15,7 +15,7 @@ export interface DedupCandidate {
 const AUTO_SOURCES = new Set<string>(['sms', 'bank', 'wechat', 'alipay', 'receipt']);
 
 const GENERIC_TITLE_RE =
-  /^(其他支出|其他收入|待核实账单|银行动账|银行通知|短信通知|微信支付|支付宝|工资薪金|消费|支出|收入|转账|入账|付款|收款|(?:工商银行|建设银行|农业银行|中国银行|招商银行|交通银行|邮储银行|邮政储蓄|兴业银行|浦发银行|民生银行|光大银行|中信银行|平安银行|华夏银行|广发银行|工行|建行|农行|中行|招行|交行|邮储)(?:其他支出|其他收入|工资薪金|转账|收入|支出|消费|动账)?)$/;
+  /^(其他支出|其他收入|旅游出行|坐车交通|餐饮外卖|买菜做饭|人情往来|日用百货|服饰美妆|医疗健康|孩子教育|母婴育儿|水电网气|装修家居|住房房贷|买房大额|待核实账单|银行动账|银行通知|短信通知|微信支付|支付宝|工资薪金|消费|支出|收入|转账|入账|付款|收款|(?:工商银行|建设银行|农业银行|中国银行|招商银行|交通银行|邮储银行|邮政储蓄|兴业银行|浦发银行|民生银行|光大银行|中信银行|平安银行|华夏银行|广发银行|工行|建行|农行|中行|招行|交行|邮储)(?:其他支出|其他收入|工资薪金|转账|收入|支出|消费|动账)?)$/;
 
 function norm(s: string | undefined): string {
   return (s || '').replace(/\s+/g, '').toLowerCase();
@@ -24,6 +24,26 @@ function norm(s: string | undefined): string {
 function extractCardTail(text: string): string {
   const m = text.match(/尾号\s*(\d{4})|\((\d{4})\)/);
   return m?.[1] || m?.[2] || '';
+}
+
+function extractOrderId(text: string): string {
+  const longMatch = text.match(
+    /(?:服务单号|商户单号|交易单号|订单号|订单编号)\s*[:：|]?\s*([0-9A-Za-z]{8,42})/
+  );
+  if (longMatch?.[1]) return longMatch[1].toLowerCase();
+  const tailMatch = text.match(/单号\s*([0-9A-Za-z]{4,42})/);
+  if (tailMatch?.[1]) return tailMatch[1].toLowerCase();
+  return '';
+}
+
+function extractTxTime(text: string): string {
+  const labeled = text.match(
+    /(?:支付时间|交易时间|付款时间|开始时间|结束时间|下单时间)[^\n]{0,24}?([01]?\d|2[0-3]):([0-5]\d)/
+  );
+  if (labeled) return `${labeled[1].padStart(2, '0')}:${labeled[2]}`;
+  const noteTime = text.match(/·\s*([01]?\d|2[0-3]):([0-5]\d)(?:\s|$|·)/);
+  if (noteTime) return `${noteTime[1].padStart(2, '0')}:${noteTime[2]}`;
+  return '';
 }
 
 function sourcePriority(source: string): number {
@@ -99,6 +119,25 @@ export function isLikelyDuplicatePair(
     }
   }
 
+  // Do NOT merge if both records carry DIFFERENT order numbers (e.g. two separate ride-hailing tickets)
+  const ordA = extractOrderId(`${a.rawText || ''} ${a.note || ''}`);
+  const ordB = extractOrderId(`${b.rawText || ''} ${b.note || ''}`);
+  if (ordA && ordB) {
+    // Compare full IDs when both long, or trailing 4 chars when one is compact note form
+    const sameOrder =
+      ordA === ordB ||
+      (ordA.length >= 4 && ordB.length >= 4 && ordA.slice(-4) === ordB.slice(-4));
+    if (!sameOrder) return false;
+    return true;
+  }
+
+  // Do NOT merge if both records carry DIFFERENT transaction / trip timestamps (HH:MM)
+  const timeA = extractTxTime(`${a.rawText || ''} ${a.note || ''}`);
+  const timeB = extractTxTime(`${b.rawText || ''} ${b.note || ''}`);
+  if (timeA && timeB && timeA !== timeB) {
+    return false;
+  }
+
   // Do NOT merge if both have distinct, specific (non-generic) merchant titles
   const titleA = a.title.trim();
   const titleB = b.title.trim();
@@ -108,6 +147,12 @@ export function isLikelyDuplicatePair(
     !titleA.includes(titleB) &&
     !titleB.includes(titleA)
   ) {
+    return false;
+  }
+
+  // Two distinct receipt/ticket screenshots on the same day should NOT merge unless order/time/rawText match
+  if (a.source === 'receipt' && b.source === 'receipt') {
+    if (timeA && timeB && timeA === timeB) return true;
     return false;
   }
 

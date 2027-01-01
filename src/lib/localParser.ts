@@ -117,16 +117,96 @@ function extractAmount(rawLine: string): number {
   return 0;
 }
 
-function extractDate(line: string, fallback: string): string {
-  const full = line.match(/(\d{4})[-/年.](\d{1,2})[-/月.](\d{1,2})日?/);
-  if (full) {
-    return `${full[1]}-${full[2].padStart(2, '0')}-${full[3].padStart(2, '0')}`;
+function normalizeDateText(input: string): string {
+  return normalizeNumericText(stripColorTags(input))
+    .replace(/[–—－−〜～]/g, '-')
+    .replace(/(\d{4})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})/g, '$1-$2-$3')
+    .replace(/(\d{4})\s*\/\s*(\d{1,2})\s*\/\s*(\d{1,2})/g, '$1/$2/$3')
+    .replace(/(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日?/g, '$1年$2月$3日')
+    .replace(/(\d{4})\s*\.\s*(\d{1,2})\s*\.\s*(\d{1,2})/g, '$1.$2.$3');
+}
+
+function formatValidDate(y: string, m: string, d: string): string | null {
+  const yn = Number(y);
+  const mn = Number(m);
+  const dn = Number(d);
+  if (yn < 2015 || yn > 2035 || mn < 1 || mn > 12 || dn < 1 || dn > 31) return null;
+  return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+}
+
+function extractDate(rawLine: string, fallback: string): string {
+  const text = normalizeDateText(rawLine);
+
+  // Priority 1: Explicitly labeled payment / trip dates (e.g. 开始时间 2026-12-27 09:07, 支付时间 ...)
+  const labeledMatch = text.match(
+    /(?:支付时间|交易时间|付款时间|扣款时间|结束时间|开始时间|下单时间|订单时间|乘车时间|出发时间|账单时间)\s*[:：|]?\s*(\d{4})[-/年.](\d{1,2})[-/月.](\d{1,2})日?/
+  );
+  if (labeledMatch) {
+    const valid = formatValidDate(labeledMatch[1], labeledMatch[2], labeledMatch[3]);
+    if (valid) return valid;
   }
-  const md = line.match(/(\d{1,2})月(\d{1,2})日/);
+
+  // Priority 2: Standard YYYY-MM-DD / YYYY/MM/DD / YYYY年MM月DD日 / YYYY.MM.DD
+  const fullMatches = text.matchAll(/(\d{4})[-/年.](\d{1,2})[-/月.](\d{1,2})日?/g);
+  for (const fm of fullMatches) {
+    const valid = formatValidDate(fm[1], fm[2], fm[3]);
+    if (valid) return valid;
+  }
+
+  // Priority 3: Compact YYYYMMDD embedded inside 服务单号 / 商户单号 / 交易单号 / 订单号
+  const orderDateMatch = text.match(
+    /(?:服务单号|商户单号|交易单号|订单号|流水号)[^\dA-Za-z]{0,8}[0-9A-Za-z]{0,12}?(20[123]\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])/
+  );
+  if (orderDateMatch) {
+    const valid = formatValidDate(orderDateMatch[1], orderDateMatch[2], orderDateMatch[3]);
+    if (valid) return valid;
+  }
+
+  // Priority 4: MM月DD日
+  const md = text.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
   if (md) {
-    return `${fallback.slice(0, 4)}-${md[1].padStart(2, '0')}-${md[2].padStart(2, '0')}`;
+    const valid = formatValidDate(fallback.slice(0, 4), md[1], md[2]);
+    if (valid) return valid;
   }
   return fallback;
+}
+
+function extractReceiptTime(rawText: string): string {
+  const text = normalizeDateText(rawText);
+  // Prefer labeled transaction / trip timestamps (never pick the phone status-bar clock)
+  const labeled = text.match(
+    /(?:支付时间|交易时间|付款时间|扣款时间|开始时间|结束时间|下单时间|订单时间|乘车时间|出发时间)[^\n]{0,24}?([01]?\d|2[0-3]):([0-5]\d)/
+  );
+  if (labeled) return `${labeled[1].padStart(2, '0')}:${labeled[2]}`;
+  // Fallback: HH:MM right after a full YYYY-MM-DD date
+  const afterDate = text.match(/\d{4}[-/年.]\d{1,2}[-/月.]\d{1,2}日?\s+([01]?\d|2[0-3]):([0-5]\d)/);
+  if (afterDate) return `${afterDate[1].padStart(2, '0')}:${afterDate[2]}`;
+  return '';
+}
+
+function extractOrderNumber(lines: string[], rawText: string): { full: string; tail: string } | null {
+  for (let i = 0; i < lines.length; i++) {
+    const clean = stripColorTags(lines[i]).trim();
+    const m = clean.match(
+      /(?:服务单号|商户单号|交易单号|订单号|订单编号|流水号)\s*[:：|]?\s*([0-9A-Za-z]{8,42})/
+    );
+    if (m?.[1]) {
+      return { full: m[1], tail: m[1].slice(-4) };
+    }
+    if (/(?:服务单号|商户单号|交易单号|订单号|订单编号|流水号)\s*[:：|]?$/.test(clean) && lines[i + 1]) {
+      const nextToken = stripColorTags(lines[i + 1]).trim().match(/^([0-9A-Za-z]{8,42})/);
+      if (nextToken?.[1]) {
+        return { full: nextToken[1], tail: nextToken[1].slice(-4) };
+      }
+    }
+  }
+  const fallbackMatch = stripColorTags(rawText).match(
+    /(?:服务单号|商户单号|交易单号|订单号)\s*[:：|]?\s*([0-9A-Za-z]{8,42})/
+  );
+  if (fallbackMatch?.[1]) {
+    return { full: fallbackMatch[1], tail: fallbackMatch[1].slice(-4) };
+  }
+  return null;
 }
 
 function extractTitle(line: string, category: string, bankTag: string): string {
@@ -857,6 +937,12 @@ function extractReceiptTotalAmount(rawLines: string[], rawFullText: string): num
   return extractAmount(fullText);
 }
 
+const KNOWN_MERCHANT_RE =
+  /(携程旅行|携程|滴滴出行|滴滴快车|滴滴|高德打车|T3出行|曹操出行|美团打车|哈啰出行|哈啰|花小猪|铁路12306|12306|去哪儿旅行|去哪儿|飞猪旅行|飞猪|同程旅行|同程|美团外卖|美团|饿了么|瑞幸咖啡|星巴克|永辉超市|山姆会员商店|山姆|盒马鲜生|盒马|大润发|京东|淘宝|拼多多)/i;
+
+const RECEIPT_IGNORE_LINE_RE =
+  /(?:支付成功|付款成功|全部账单|账单详情|交易详情|已完成|计入按时支付记录|先乘后付|服务内容|支付金额|对订单有疑惑|管理扣费服务|在此商户的服务记录|到达目的地后|自动支付实际)/;
+
 function extractReceiptMerchant(lines: string[], category: string, bankTag: string): string {
   // Explicit labels common on WeChat Pay / Alipay / Bank receipt screenshots
   for (let i = 0; i < lines.length; i++) {
@@ -876,17 +962,25 @@ function extractReceiptMerchant(lines: string[], category: string, bankTag: stri
     }
   }
 
-  // Top 1..4 lines on a paper receipt usually contain the store name
-  for (const raw of lines.slice(0, 5)) {
+  // Known travel / ride-hailing / grocery brands anywhere on the receipt screenshot
+  for (const raw of lines) {
+    const clean = stripColorTags(raw).trim();
+    const km = clean.match(KNOWN_MERCHANT_RE);
+    if (km?.[1]) return simplifyUnitTitle(km[1]);
+  }
+
+  // Top 1..12 lines on a paper receipt or order screenshot usually contain the merchant name
+  for (const raw of lines.slice(0, 12)) {
     const clean = stripColorTags(raw).trim().replace(/[•·]+/g, ' ').trim();
     if (
       clean.length >= 2 &&
       clean.length <= 22 &&
+      !isOcrNoiseText(clean) &&
       !RECEIPT_BOILERPLATE_RE.test(clean) &&
-      !/^[+-]?[¥￥\d.,:\s/-]+$/.test(clean) &&
-      !/支付成功|付款成功|全部账单|账单详情|交易详情|已完成/.test(clean)
+      !RECEIPT_IGNORE_LINE_RE.test(clean) &&
+      !/^[+-]?[¥￥\d.,:\s/-]+$/.test(clean)
     ) {
-      return clean;
+      return simplifyUnitTitle(clean);
     }
   }
 
@@ -962,6 +1056,8 @@ export function parseReceiptOrScreenshotText(
 
   const category = detectCategory(type, cleanFullText);
   const merchantDetail = extractUsefulDetailText([extractReceiptMerchant(lines, category, bankTag)]);
+  const receiptTime = extractReceiptTime(cleanFullText);
+  const orderInfo = extractOrderNumber(lines, cleanFullText);
 
   const member = members[0] || '公账';
   const noteParts: string[] = [];
@@ -972,11 +1068,19 @@ export function parseReceiptOrScreenshotText(
   if (merchantDetail && merchantDetail !== category && merchantDetail !== `${bankTag}${category}`) {
     noteParts.push(merchantDetail);
   }
+  if (receiptTime) noteParts.push(receiptTime);
+  if (orderInfo) noteParts.push(`单号${orderInfo.tail}`);
 
   let confidence = 0.76;
-  if (/(实付|实收|合计|总计|支付成功|付款成功)/.test(cleanFullText)) confidence += 0.12;
+  if (/(实付|实收|合计|总计|支付成功|付款成功|已完成|支付金额)/.test(cleanFullText)) confidence += 0.12;
   if (category !== '其他支出' && category !== '其他收入') confidence += 0.06;
   confidence = Math.min(0.95, Math.round(confidence * 100) / 100);
+
+  const dedupKey = orderInfo
+    ? `ord:${orderInfo.full}`
+    : receiptTime
+      ? `dt:${date}_${receiptTime}`
+      : undefined;
 
   return [
     {
@@ -987,11 +1091,12 @@ export function parseReceiptOrScreenshotText(
       date,
       source,
       note: stripBalanceText(noteParts.join(' · ')).slice(0, 300),
-      rawText: stripBalanceText(lines.slice(0, 12).map(stripColorTags).join(' / ')).slice(0, 600),
+      rawText: stripBalanceText(lines.slice(0, 18).map(stripColorTags).join(' / ')).slice(0, 600),
       confidence,
       member,
       scope: 'public',
       ledger: defaultLedger || '日常家庭账',
+      ...(dedupKey ? { _dedupKey: dedupKey } : {}),
     },
   ];
 }

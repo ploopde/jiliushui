@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.5.5';
-export const APP_VERSION_CODE = 10505;
-export const APP_SEMVER = '1.5.5';
+export const APP_VERSION = 'v1.5.7';
+export const APP_VERSION_CODE = 10507;
+export const APP_SEMVER = '1.5.7';
 export const APP_BUILD_DATE = '2026-12-31';
 
 export interface VersionEntry {
@@ -11,6 +11,26 @@ export interface VersionEntry {
 }
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.5.7',
+    date: '2026-12-31',
+    title: '修复 AA 清账“新建活动”无反应的问题',
+    notes: [
+      '修复未填写活动名称时点“创建活动”没有任何反应的 bug：现在只要填好参与人（如“刘一，刘二，刘三”），不填活动名称也会自动命名为“刘一等3人AA”并立即切换过去',
+      '若活动名称和参与人都未填够，会直接在表单内显示清楚的红底提示，不再静默无反应',
+      '表单展开时右上角按钮改为“收起”，避免误点以为新建成功；并补齐中文输入标签与“加人”空输入提示',
+    ],
+  },
+  {
+    version: 'v1.5.6',
+    date: '2026-12-31',
+    title: '修复同金额不同日期/不同单号网约车票据误去重问题',
+    notes: [
+      '升级票据截图日期提取：兼容全角/空格/特殊横线日期，并优先读取“开始时间/结束时间/支付时间”，还可从“服务单号/商户单号”中兜底提取真实日期（如 2026-12-27 与 2026-12-30）',
+      '升级去重规则：对比服务单号/商户单号与支付时间，金额相同但日期、时间或单号不同的两张票据不会再被误拦，均能正常记账',
+      '优化商户抓取：自动识别携程旅行、滴滴出行、高德打车等常见商户，并将商户名、支付时间与单号后4位简洁写入备注',
+    ],
+  },
   {
     version: 'v1.5.5',
     date: '2026-12-31',

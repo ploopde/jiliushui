@@ -75,7 +75,8 @@ export function GroupSplitView({
   const [selectedId, setSelectedId] = useState<string>(() => groups[0]?.id || '');
   const [showNewGroup, setShowNewGroup] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
-  const [newGroupMembers, setNewGroupMembers] = useState('我, 朋友A, 朋友B');
+  const [newGroupMembers, setNewGroupMembers] = useState('');
+  const [newGroupError, setNewGroupError] = useState('');
 
   const [newMemberName, setNewMemberName] = useState('');
   const [showAddExpense, setShowAddExpense] = useState(false);
@@ -490,22 +491,27 @@ export function GroupSplitView({
     onToast(`已批量加入 ${newItems.length} 笔 AA 账单`);
   };
 
-  const handleCreateGroup = (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitCreateGroup = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setNewGroupError('');
     const cleanName = newGroupName.trim();
-    if (!cleanName) return;
     const parsedMembers = Array.from(
       new Set(
         newGroupMembers
-          .split(/[,，、\s]+/)
+          .split(/[,，、;；\s]+/)
           .map((s) => s.trim())
           .filter(Boolean)
       )
     );
+    if (!cleanName && parsedMembers.length < 2) {
+      setNewGroupError('请填写活动名称，或至少输入 2 位参与人姓名（用逗号或空格隔开）。');
+      return;
+    }
     const members = parsedMembers.length >= 2 ? parsedMembers : ['我', '朋友A'];
+    const autoName = `${members[0]}等${members.length}人AA`;
     const created: AAGroup = {
       id: makeAAId('aa'),
-      name: cleanName.slice(0, 30),
+      name: (cleanName || autoName).slice(0, 30),
       members,
       expenses: [],
       settledKeys: [],
@@ -514,10 +520,17 @@ export function GroupSplitView({
     onChangeGroups([created, ...groups]);
     setSelectedId(created.id);
     setNewGroupName('');
-    setNewGroupMembers('我, 朋友A, 朋友B');
+    setNewGroupMembers('');
+    setNewGroupError('');
     setShowNewGroup(false);
+    setShowAddExpense(false);
+    setShowTextImport(false);
+    setShowPendingPicker(false);
+    setConfirmDeleteGroup(false);
     setDrafts([]);
-    onToast(`已创建「${created.name}」`);
+    setAutoHint('');
+    setAutoError('');
+    onToast(`已创建「${created.name}」（${members.length}人）`);
   };
 
   const handleLoadSample = () => {
@@ -537,19 +550,25 @@ export function GroupSplitView({
     onChangeGroups(next);
     setSelectedId(next[0]?.id || '');
     setConfirmDeleteGroup(false);
+    setShowAddExpense(false);
     setDrafts([]);
     onToast(`已删除「${activeGroup.name}」`);
   };
 
   const handleAddMember = () => {
     const clean = newMemberName.trim();
-    if (!clean || !activeGroup) return;
+    if (!activeGroup) return;
+    if (!clean) {
+      onToast('请输入要加入的参与人姓名');
+      return;
+    }
     if (activeGroup.members.includes(clean)) {
       onToast('该成员已在列表里');
       return;
     }
     updateActiveGroup((g) => ({ ...g, members: [...g.members, clean] }));
     setNewMemberName('');
+    onToast(`已加入「${clean}」`);
   };
 
   const openExpenseForm = () => {
@@ -667,42 +686,83 @@ export function GroupSplitView({
           </div>
           <button
             type="button"
-            onClick={() => setShowNewGroup((v) => !v)}
-            className="min-h-[38px] px-3.5 rounded-xl bg-white text-[#1B6B50] text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => {
+              setNewGroupError('');
+              setShowNewGroup((v) => !v);
+            }}
+            className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              showNewGroup
+                ? 'bg-white/20 text-white hover:bg-white/30'
+                : 'bg-white text-[#1B6B50]'
+            }`}
           >
-            <Plus className="w-4 h-4" />
-            新建活动
+            {showNewGroup ? (
+              <>
+                <X className="w-3.5 h-3.5" />
+                收起
+              </>
+            ) : (
+              <>
+                <Plus className="w-4 h-4" />
+                新建活动
+              </>
+            )}
           </button>
         </div>
 
         {showNewGroup && (
-          <form onSubmit={handleCreateGroup} className="mt-4 pt-3.5 border-t border-white/20 space-y-2.5">
-            <input
-              type="text"
-              value={newGroupName}
-              onChange={(e) => setNewGroupName(e.target.value)}
-              placeholder="活动名称，如：五一三亚行、周末聚餐"
-              maxLength={30}
-              className="w-full h-10 px-3 rounded-xl bg-white text-sm text-[#16211C] outline-none"
-            />
-            <input
-              type="text"
-              value={newGroupMembers}
-              onChange={(e) => setNewGroupMembers(e.target.value)}
-              placeholder="参与人（用逗号或空格隔开）：我, 张三, 李四"
-              className="w-full h-10 px-3 rounded-xl bg-white text-sm text-[#16211C] outline-none"
-            />
-            <div className="flex items-center justify-end gap-2">
+          <form onSubmit={submitCreateGroup} className="mt-4 pt-3.5 border-t border-white/20 space-y-2.5">
+            <div>
+              <label className="block text-[11px] text-white/85 mb-1">
+                活动名称（选填，不填将按参与人自动命名）
+              </label>
+              <input
+                type="text"
+                value={newGroupName}
+                onChange={(e) => {
+                  setNewGroupName(e.target.value);
+                  if (newGroupError) setNewGroupError('');
+                }}
+                placeholder="如：五一三亚行、周末聚餐"
+                maxLength={30}
+                className="w-full h-10 px-3 rounded-xl bg-white text-sm text-[#16211C] placeholder:text-[#8C9891] outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-white/85 mb-1">
+                参与人姓名（用逗号、顿号或空格隔开）
+              </label>
+              <input
+                type="text"
+                value={newGroupMembers}
+                onChange={(e) => {
+                  setNewGroupMembers(e.target.value);
+                  if (newGroupError) setNewGroupError('');
+                }}
+                placeholder="如：刘一，刘二，刘三"
+                className="w-full h-10 px-3 rounded-xl bg-white text-sm text-[#16211C] placeholder:text-[#8C9891] outline-none"
+              />
+            </div>
+            {newGroupError && (
+              <p className="text-xs text-[#7F1D1D] bg-[#FEE2E2] rounded-xl px-3 py-2 leading-relaxed">
+                {newGroupError}
+              </p>
+            )}
+            <div className="flex items-center justify-end gap-2 pt-0.5">
               <button
                 type="button"
-                onClick={() => setShowNewGroup(false)}
-                className="min-h-[36px] px-3 rounded-lg bg-white/15 text-xs font-medium text-white cursor-pointer"
+                onClick={() => {
+                  setNewGroupError('');
+                  setShowNewGroup(false);
+                }}
+                className="min-h-[38px] px-3.5 rounded-lg bg-white/15 text-xs font-medium text-white cursor-pointer"
               >
                 取消
               </button>
               <button
-                type="submit"
-                className="min-h-[36px] px-4 rounded-lg bg-white text-[#1B6B50] text-xs font-semibold cursor-pointer"
+                type="button"
+                onClick={() => submitCreateGroup()}
+                className="min-h-[38px] px-4 rounded-lg bg-white text-[#1B6B50] text-xs font-semibold cursor-pointer active:scale-[0.98] transition-transform"
               >
                 创建活动
               </button>
@@ -720,6 +780,8 @@ export function GroupSplitView({
                   setSelectedId(g.id);
                   setConfirmDeleteGroup(false);
                   setShowAddExpense(false);
+                  setShowTextImport(false);
+                  setShowPendingPicker(false);
                   setDrafts([]);
                   setAutoHint('');
                   setAutoError('');
@@ -749,7 +811,10 @@ export function GroupSplitView({
           <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
             <button
               type="button"
-              onClick={() => setShowNewGroup(true)}
+              onClick={() => {
+                setNewGroupError('');
+                setShowNewGroup(true);
+              }}
               className="min-h-[42px] px-4 rounded-xl bg-[#1B6B50] text-white text-xs font-semibold cursor-pointer"
             >
               新建第一个 AA 活动
