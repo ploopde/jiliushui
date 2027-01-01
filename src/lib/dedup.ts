@@ -172,22 +172,93 @@ export function isLikelyDuplicatePair(
   return false;
 }
 
+export interface DedupUpgrade {
+  targetType: 'pending' | 'transaction';
+  id: string;
+  patch: {
+    source?: Exclude<EntrySource, 'recurring'>;
+    note: string;
+    rawText?: string;
+    confidence?: number;
+  };
+}
+
+export function extractCounterpartyLabel(note: string | undefined): string {
+  if (!note) return '';
+  const m = note.match(/对方\s*[:：]\s*([^·|;\n]{2,42})/);
+  return m?.[1]?.trim() || '';
+}
+
+export function mergeCounterpartyIntoNote(existingNote: string | undefined, incomingNote: string | undefined): string {
+  const cur = (existingNote || '').trim();
+  const cp = extractCounterpartyLabel(incomingNote);
+  if (!cp) return cur || (incomingNote || '').trim();
+  if (cur.includes(cp)) return cur;
+
+  const parts = cur
+    .split(/\s*·\s*/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  // Replace generic "短信通知" prefix with richer incoming bank prefix if available
+  const incomingParts = (incomingNote || '')
+    .split(/\s*·\s*/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const bankPrefix = incomingParts.find((p) => /银行|动账/.test(p) && !p.startsWith('对方'));
+  if (bankPrefix) {
+    const smsIdx = parts.findIndex((p) => p === '短信通知');
+    const hasSpecificBank = parts.some((p) =>
+      /(?:工商|建设|农业|中国|招商|交通|邮储|邮政|兴业|浦发|民生|光大|中信|平安|华夏|广发|北京|上海|宁波|江苏|南京|微众|网商|农商|工行|建行|农行|中行|招行|交行|邮储|银行|动账)/.test(
+        p
+      )
+    );
+    if (smsIdx >= 0) parts[smsIdx] = bankPrefix;
+    else if (!hasSpecificBank) {
+      parts.unshift(bankPrefix);
+    }
+  }
+
+  const cpTag = `对方：${cp}`;
+  const verifyIdx = parts.findIndex((p) => p.includes('自动识别'));
+  if (verifyIdx >= 0) {
+    parts.splice(verifyIdx, 0, cpTag);
+  } else {
+    parts.push(cpTag);
+  }
+  return parts.join(' · ').slice(0, 300);
+}
+
 export function deduplicateDrafts<T extends DedupCandidate>(
   incoming: T[],
   existingPending: PendingItemRecord[],
   existingTransactions: TransactionRecord[]
-): { unique: T[]; skipped: number } {
+): { unique: T[]; skipped: number; upgrades: DedupUpgrade[] } {
+  // Always process richer channels (WeChat/Alipay/Bank App push) BEFORE SMS
+  const ordered = [...incoming].sort((a, b) => {
+    const pDiff = sourcePriority(b.source) - sourcePriority(a.source);
+    if (pDiff !== 0) return pDiff;
+    const cpDiff = Number(Boolean(extractCounterpartyLabel(b.note))) - Number(Boolean(extractCounterpartyLabel(a.note)));
+    if (cpDiff !== 0) return cpDiff;
+    return (b.rawText || '').length - (a.rawText || '').length;
+  });
+
   const unique: T[] = [];
+  const upgrades: DedupUpgrade[] = [];
+  const upgradedKeys = new Set<string>();
   let skipped = 0;
 
-  for (const cand of incoming) {
+  for (const cand of ordered) {
     // First check against already-selected items in THIS batch (keep the richer record!)
     const batchIdx = unique.findIndex((u) => isLikelyDuplicatePair(u, cand));
     if (batchIdx >= 0) {
       skipped++;
       const prev = unique[batchIdx];
+      const candCp = extractCounterpartyLabel(cand.note);
+      const prevCp = extractCounterpartyLabel(prev.note);
       const candRicher =
         sourcePriority(cand.source) > sourcePriority(prev.source) ||
+        (Boolean(candCp) && !prevCp) ||
         (sourcePriority(cand.source) === sourcePriority(prev.source) &&
           (cand.rawText || '').length > (prev.rawText || '').length);
       if (candRicher) {
@@ -196,24 +267,73 @@ export function deduplicateDrafts<T extends DedupCandidate>(
       continue;
     }
 
-    // Next check against pendingItems queue
-    const dupInPending = existingPending.some((p) => isLikelyDuplicatePair(p, cand));
-    if (dupInPending) {
+    // Next check against pendingItems queue — upgrade SMS entry when a richer bank alert arrives
+    const pendingMatch = existingPending.find((p) => isLikelyDuplicatePair(p, cand));
+    if (pendingMatch) {
       skipped++;
+      const key = `pending:${pendingMatch.id}`;
+      const candCp = extractCounterpartyLabel(cand.note);
+      const prevCp = extractCounterpartyLabel(pendingMatch.note);
+      const shouldUpgrade =
+        !upgradedKeys.has(key) &&
+        ((sourcePriority(cand.source) > sourcePriority(pendingMatch.source) && pendingMatch.source === 'sms') ||
+          (Boolean(candCp) && !prevCp));
+      if (shouldUpgrade) {
+        upgradedKeys.add(key);
+        const nextNote = mergeCounterpartyIntoNote(pendingMatch.note, cand.note);
+        upgrades.push({
+          targetType: 'pending',
+          id: pendingMatch.id,
+          patch: {
+            source:
+              sourcePriority(cand.source) > sourcePriority(pendingMatch.source)
+                ? cand.source
+                : pendingMatch.source,
+            note: nextNote,
+            rawText: (cand.rawText || pendingMatch.rawText || '').slice(0, 600),
+            confidence: Math.max(pendingMatch.confidence || 0, sourcePriority(cand.source) >= 2 ? 0.92 : 0.85),
+          },
+        });
+      }
       continue;
     }
 
-    // Finally check against already-recorded transactions
-    const dupInTx = existingTransactions.some((t) => isLikelyDuplicatePair(t, cand));
-    if (dupInTx) {
+    // Finally check against already-recorded transactions — enrich SMS tx with counterparty unit
+    const txMatch = existingTransactions.find((t) => isLikelyDuplicatePair(t, cand));
+    if (txMatch) {
       skipped++;
+      const key = `transaction:${txMatch.id}`;
+      const candCp = extractCounterpartyLabel(cand.note);
+      const prevCp = extractCounterpartyLabel(txMatch.note);
+      const shouldUpgrade =
+        !upgradedKeys.has(key) &&
+        ((txMatch.source === 'sms' && sourcePriority(cand.source) > sourcePriority(txMatch.source)) ||
+          (Boolean(candCp) && !prevCp));
+      if (shouldUpgrade) {
+        upgradedKeys.add(key);
+        const nextNote = mergeCounterpartyIntoNote(txMatch.note, cand.note);
+        const upgradeSource =
+          txMatch.source === 'sms' && sourcePriority(cand.source) > sourcePriority(txMatch.source)
+            ? cand.source
+            : undefined;
+        if (nextNote !== (txMatch.note || '').trim() || upgradeSource) {
+          upgrades.push({
+            targetType: 'transaction',
+            id: txMatch.id,
+            patch: {
+              ...(upgradeSource ? { source: upgradeSource } : {}),
+              note: nextNote,
+            },
+          });
+        }
+      }
       continue;
     }
 
     unique.push(cand);
   }
 
-  return { unique, skipped };
+  return { unique, skipped, upgrades };
 }
 
 export interface DuplicateTxGroup {

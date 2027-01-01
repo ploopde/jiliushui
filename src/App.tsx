@@ -87,7 +87,7 @@ import {
   saveAutoCapturePrefs,
 } from './lib/autoCaptureBridge';
 import { parseNotificationsLocally } from './lib/localParser';
-import { deduplicateDrafts } from './lib/dedup';
+import { DedupUpgrade, deduplicateDrafts } from './lib/dedup';
 
 function makeDefaultSettings(uid: string): HouseholdSettings {
   const preset = FAMILY_TYPE_OPTIONS[0];
@@ -230,16 +230,19 @@ function LedgerApp() {
         const events = await pullNativeCapturedEvents();
         if (events.length === 0) return;
         const prefs = loadAutoCapturePrefs();
-        const allowed = events.filter((e) => {
-          if (e.source === 'wechat' && !prefs.wechatEnabled) return false;
-          if (e.source === 'alipay' && !prefs.alipayEnabled) return false;
-          if (e.source === 'sms' && !prefs.smsEnabled) return false;
-          if (e.source === 'bank' && !prefs.bankEnabled) return false;
-          return true;
-        });
+        const eventPriority = (s: string) => (s === 'wechat' || s === 'alipay' ? 3 : s === 'bank' ? 2 : 1);
+        const allowed = events
+          .filter((e) => {
+            if (e.source === 'wechat' && !prefs.wechatEnabled) return false;
+            if (e.source === 'alipay' && !prefs.alipayEnabled) return false;
+            if (e.source === 'sms' && !prefs.smsEnabled) return false;
+            if (e.source === 'bank' && !prefs.bankEnabled) return false;
+            return true;
+          })
+          .sort((a, b) => eventPriority(b.source) - eventPriority(a.source));
         const drafts = allowed.flatMap((ev) =>
           parseNotificationsLocally(
-            `${ev.title ? `${ev.title} ` : ''}${ev.text}`,
+            `${ev.title ? `${ev.title}\n` : ''}${ev.text}`,
             curSettings.members,
             curSettings.ledgers[0] || '日常家庭账',
             ev.source,
@@ -251,8 +254,49 @@ function LedgerApp() {
           lastSyncedAt: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }),
         });
         if (drafts.length === 0) return;
-        const { unique } = deduplicateDrafts(drafts, pendingRef.current, txRef.current);
-        if (unique.length === 0) return;
+        const { unique, upgrades } = deduplicateDrafts(drafts, pendingRef.current, txRef.current);
+        if (upgrades.length > 0) {
+          const pendingPatchMap = new Map(
+            upgrades.filter((u) => u.targetType === 'pending').map((u) => [u.id, u.patch])
+          );
+          const txPatchMap = new Map(
+            upgrades.filter((u) => u.targetType === 'transaction').map((u) => [u.id, u.patch])
+          );
+          if (pendingPatchMap.size > 0) {
+            setPendingItems((prev) =>
+              prev.map((item) => {
+                const p = pendingPatchMap.get(item.id);
+                if (!p) return item;
+                return {
+                  ...item,
+                  ...(p.source ? { source: p.source } : {}),
+                  note: p.note.slice(0, 300),
+                  ...(p.rawText ? { rawText: p.rawText.slice(0, 600) } : {}),
+                  ...(p.confidence !== undefined ? { confidence: p.confidence } : {}),
+                };
+              })
+            );
+          }
+          if (txPatchMap.size > 0) {
+            setTransactions((prev) =>
+              prev.map((item) => {
+                const p = txPatchMap.get(item.id);
+                if (!p) return item;
+                return {
+                  ...item,
+                  ...(p.source ? { source: p.source } : {}),
+                  note: p.note.slice(0, 300),
+                };
+              })
+            );
+          }
+        }
+        if (unique.length === 0) {
+          if (upgrades.length > 0) {
+            showToast(`已用银行动账提醒补全 ${upgrades.length} 笔账单的对方单位`);
+          }
+          return;
+        }
         const clean = unique.map(({ _dedupKey: _drop, ...rest }) => rest);
 
         if (prefs.autoPostHighConfidence) {
@@ -752,6 +796,69 @@ function LedgerApp() {
       showToast(`已自动入账 ${items.slice(0, 30).length} 笔账单`);
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, path);
+    }
+  };
+
+  const handleApplyDedupUpgrades = async (upgrades: DedupUpgrade[]) => {
+    if (upgrades.length === 0) return;
+    if (localMode) {
+      const pendingPatchMap = new Map(
+        upgrades.filter((u) => u.targetType === 'pending').map((u) => [u.id, u.patch])
+      );
+      const txPatchMap = new Map(
+        upgrades.filter((u) => u.targetType === 'transaction').map((u) => [u.id, u.patch])
+      );
+      if (pendingPatchMap.size > 0) {
+        setPendingItems((prev) =>
+          prev.map((item) => {
+            const p = pendingPatchMap.get(item.id);
+            if (!p) return item;
+            return {
+              ...item,
+              ...(p.source ? { source: p.source } : {}),
+              note: p.note.slice(0, 300),
+              ...(p.rawText ? { rawText: p.rawText.slice(0, 600) } : {}),
+              ...(p.confidence !== undefined ? { confidence: p.confidence } : {}),
+            };
+          })
+        );
+      }
+      if (txPatchMap.size > 0) {
+        setTransactions((prev) =>
+          prev.map((item) => {
+            const p = txPatchMap.get(item.id);
+            if (!p) return item;
+            return {
+              ...item,
+              ...(p.source ? { source: p.source } : {}),
+              note: p.note.slice(0, 300),
+            };
+          })
+        );
+      }
+      return;
+    }
+
+    if (!uid || !db) return;
+    try {
+      const batch = writeBatch(db);
+      for (const u of upgrades.slice(0, 40)) {
+        const colName = u.targetType === 'pending' ? 'pendingItems' : 'transactions';
+        const ref = doc(db, 'users', uid, colName, u.id);
+        const payload: Record<string, unknown> = {
+          note: u.patch.note.slice(0, 300),
+          updatedAt: serverTimestamp(),
+        };
+        if (u.patch.source) payload.source = u.patch.source;
+        if (u.targetType === 'pending') {
+          if (u.patch.rawText) payload.rawText = u.patch.rawText.slice(0, 600);
+          if (u.patch.confidence !== undefined) payload.confidence = u.patch.confidence;
+        }
+        batch.update(ref, payload);
+      }
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
     }
   };
 
@@ -1309,6 +1416,7 @@ function LedgerApp() {
               onIgnoreItem={handleIgnorePending}
               onDeleteTransaction={handleDeleteTransaction}
               onBatchConfirmAll={handleBatchConfirmAll}
+              onApplyDedupUpgrades={handleApplyDedupUpgrades}
             />
           )}
 

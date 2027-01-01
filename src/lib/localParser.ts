@@ -37,7 +37,12 @@ function detectSource(line: string, forcedSource?: Exclude<EntrySource, 'recurri
   if (forcedSource) return forcedSource;
   if (/微信支付|微信|零钱通|零钱|财付通/i.test(line)) return 'wechat';
   if (/支付宝|花呗|余额宝|借呗|蚂蚁/i.test(line)) return 'alipay';
-  if (BANK_NAME_RE.test(line) || /储蓄卡|信用卡|借记卡|尾号|账户|网银/.test(line)) return 'bank';
+  if (
+    BANK_NAME_RE.test(line) ||
+    /储蓄卡|信用卡|借记卡|动账提醒|动账通知|对方账户|对方户名|交易账号|交易渠道|尾号|账户|网银/.test(line)
+  ) {
+    return 'bank';
+  }
   return 'sms';
 }
 
@@ -46,7 +51,115 @@ function detectBankTag(line: string): string {
   return m?.[1] || '';
 }
 
+const COUNTERPARTY_LABEL_SRC =
+  '(?:对方账户|对方户名|对方名称|对方单位|对手户名|对手账户|收款单位|付款单位|收款账户|付款账户|收款方|付款方|收款人|付款人|转入方|转出方|汇款人|汇出方|交易对方)';
+const NEXT_FIELD_STOP_SRC =
+  '(?:交易渠道|交易时间|交易类型|交易金额|动账类型|交易账号|交易卡号|账户余额|可用余额|活期余额|当前余额|余额|交易地点|交易摘要|摘要|附言|备注|用途|当前状态|流水号|订单号|商户单号|查看详情|账户管理|我要转账|活钱宝)';
+
+function stripAccountNumberTokens(raw: string): string {
+  return raw
+    // Remove "(尾号1234)" / "（尾号1234）" / "尾号1234"
+    .replace(/[（(]\s*(?:尾号|卡号|账号)?\s*[\d*＊•·\s-]{2,}\s*[)）]/g, '')
+    .replace(/尾号\s*[:：]?\s*[\d*＊•·]+/g, '')
+    // Remove masked account fragments like "0200****9648", "****9648", "6222******1234"
+    .replace(/\d*\s*[*＊•·]{2,}\s*[\d*＊•·]*/g, '')
+    // Remove standalone or trailing bank account numbers (4+ digits, or groups like 6222 0200 ...)
+    .replace(/(?:\s+\d{3,})+$/g, '')
+    .replace(/\b\d{4,}\b/g, '')
+    .replace(/\d{4,}$/g, '')
+    // Clean stray punctuation, line breaks and spaces
+    .replace(/[\r\n\t]+/g, '')
+    .replace(/^[-—:：/|,，。；;、()（）\s]+|[-—:：/|,，。；;、()（）\s]+$/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+export function extractCounterpartyUnit(rawText: string): string {
+  if (!rawText) return '';
+  const normalized = normalizeNumericText(stripColorTags(rawText));
+
+  // Match labeled counterparty field (supports wrapped continuation lines like "中国人民武装警察部队研究院0200\n****9648")
+  const re = new RegExp(
+    `${COUNTERPARTY_LABEL_SRC}\\s*[:：]?\\s*([^；;。|]{1,120}?)(?=\\s*${NEXT_FIELD_STOP_SRC}\\s*[:：]?|$)`,
+    'i'
+  );
+  const m = normalized.match(re);
+  if (m?.[1]) {
+    // Take text up to any unrelated non-continuation newline (keep lines that only look like wrapped account tails)
+    const parts = m[1].split(/\r?\n+/).map((p) => p.trim()).filter(Boolean);
+    const merged: string[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      if (i > 0) {
+        if (new RegExp(`^${NEXT_FIELD_STOP_SRC}`, 'i').test(p)) break;
+        // Stop on lines that clearly start another "Label: value" field
+        if (/^[\u4e00-\u9fff]{2,8}\s*[:：]/.test(p)) break;
+        // Keep wrapped account number tails so stripAccountNumberTokens discards them cleanly,
+        // or short continuation of a unit name (not starting with boilerplate)
+        if (/^[\d*＊•·\s-]+$/.test(p)) continue;
+        if (p.length > 24) break;
+      }
+      merged.push(p);
+    }
+    const candidate = stripAccountNumberTokens(merged.join(''));
+    if (
+      candidate.length >= 2 &&
+      !/^(?:柜台|手机银行|网银|小额普通|转入|转出|存入|支出|人民币|微信支付|支付宝|未知)$/.test(candidate)
+    ) {
+      return candidate.slice(0, 40);
+    }
+  }
+
+  // Fallback for bank push phrasing like "向XXX转账" / "收到XXX转入"
+  const pushPatterns = [
+    /(?:收到|由)\s*([\u4e00-\u9fffA-Za-z0-9·（）()]{2,26}?)\s*(?:转入|汇入|转来|付款|发来)/,
+    /(?:向|给)\s*([\u4e00-\u9fffA-Za-z0-9·（）()]{2,26}?)\s*(?:转账|汇款|转出|付款)/,
+  ];
+  for (const pp of pushPatterns) {
+    const pm = normalized.match(pp);
+    if (pm?.[1]) {
+      const candidate = stripAccountNumberTokens(pm[1]);
+      if (
+        candidate.length >= 2 &&
+        !/^(?:您的|您|本人|我行|银行|借记卡|储蓄卡|信用卡|账户|对方|尾号)/.test(candidate)
+      ) {
+        return candidate.slice(0, 40);
+      }
+    }
+  }
+
+  return '';
+}
+
+function splitBankAlertBlocks(rawInput: string): string[] {
+  const parts = rawInput
+    .split(/(?=借记卡动账提醒|信用卡动账提醒|储蓄卡动账提醒|账户变动提醒|银行动账提醒)/)
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0);
+  return parts.length > 0 ? parts : [rawInput.trim()];
+}
+
+function looksLikeBankAppDetailBlock(rawInput: string): boolean {
+  if (!/[\r\n]/.test(rawInput)) return false;
+  const hasDetailField =
+    /(?:对方账户|对方户名|对方名称|对方单位|对手户名|动账类型|交易账号\/?卡号|借记卡动账提醒|信用卡动账提醒|动账提醒|动账通知)/.test(
+      rawInput
+    );
+  if (!hasDetailField) return false;
+  const balanceLines = rawInput
+    .split(/\r?\n+/)
+    .filter((l) => BALANCE_DETECT_RE.test(normalizeNumericText(stripColorTags(l)))).length;
+  return balanceLines <= 1;
+}
+
 function detectType(line: string): 'income' | 'expense' {
+  // Prioritize explicit bank app "动账类型" field when present
+  const actionMatch = line.match(/动账类型\s*[:：]\s*([^\s\r\n]{1,10})/);
+  if (actionMatch?.[1]) {
+    const act = actionMatch[1];
+    if (/转入|存入|汇入|收入|入账|收款|退款|退回|代发|来账|贷记/.test(act)) return 'income';
+    if (/转出|支出|消费|扣款|扣费|付款|汇出|取现|还款/.test(act)) return 'expense';
+  }
   // Handle signed bank statement amounts like "-328.00" or "+15800.00" (ignore dates like 2026-12-31)
   if (/(?:^|[\s,;:：])\+\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?(?![-\d])/.test(line) && !/消费|扣款|支出/.test(line)) {
     return 'income';
@@ -836,9 +949,14 @@ export function parseNotificationsLocally(
     fallbackDateOverride && /^\d{4}-\d{2}-\d{2}$/.test(fallbackDateOverride)
       ? fallbackDateOverride
       : todayIso();
-  const segments = rawLines
-    .map((s) => stripColorTags(s).replace(/^\s*\d{1,2}(?:[、)）]|\.(?!\d))\s*/, '').trim())
-    .filter((s) => s.length >= 3);
+  const isBankDetailBlock = looksLikeBankAppDetailBlock(rawInput);
+  const segments = isBankDetailBlock
+    ? splitBankAlertBlocks(rawInput)
+        .map((block) => stripColorTags(block).trim())
+        .filter((s) => s.length >= 3)
+    : rawLines
+        .map((s) => stripColorTags(s).replace(/^\s*\d{1,2}(?:[、)）]|\.(?!\d))\s*/, '').trim())
+        .filter((s) => s.length >= 3);
 
   const drafts: LocalParsedDraft[] = [];
 
@@ -854,10 +972,12 @@ export function parseNotificationsLocally(
 
     const type = detectType(cleaned);
     const source = detectSource(seg, forcedSource);
-    const bankTag = detectBankTag(seg);
+    const bankTag = detectBankTag(seg) || (isBankDetailBlock ? detectBankFromCardOrHeader(seg) : '');
     const category = detectCategory(type, cleaned);
     const date = extractDate(seg, fallbackDate);
-    const detail = extractTitle(cleaned, category, bankTag);
+    const txTime = extractReceiptTime(seg);
+    const counterparty = extractCounterpartyUnit(seg);
+    const detail = counterparty ? '' : extractTitle(cleaned, category, bankTag);
     const usefulDetail =
       detail && detail !== category && detail !== `${bankTag}${category}`
         ? detail
@@ -873,20 +993,27 @@ export function parseNotificationsLocally(
 
     // Confidence scoring for optional high-confidence auto-post mode
     let confidence = 0.78;
-    if (/(微信支付|支付宝|花呗|银行|尾号)/.test(seg)) confidence += 0.1;
-    if (category !== '其他支出' && category !== '其他收入') confidence += 0.08;
+    if (/(微信支付|支付宝|花呗|银行|尾号|动账提醒|动账通知)/.test(seg)) confidence += 0.1;
+    if (counterparty) confidence += 0.04;
+    if (category !== '其他支出' && category !== '其他收入') confidence += 0.06;
     if (/(\d{4}[-/年]\d{1,2}[-/月]\d{1,2})|(\d{1,2}月\d{1,2}日)/.test(seg)) confidence += 0.02;
     confidence = Math.min(0.98, Math.round(confidence * 100) / 100);
 
     const cardTailMatch = seg.match(/尾号\s*(\d{4})/);
     const noteParts: string[] = [];
     if (bankTag) noteParts.push(bankTag + (cardTailMatch ? `(${cardTailMatch[1]})` : ''));
+    else if (source === 'bank') noteParts.push(`银行动账${cardTailMatch ? `(${cardTailMatch[1]})` : ''}`);
     else if (source === 'wechat') noteParts.push(/红包/.test(seg) ? '微信红包/钱包通知' : '微信支付通知');
     else if (source === 'alipay') noteParts.push('支付宝通知');
     else noteParts.push('短信通知');
-    if (usefulDetail && !noteParts.some((p) => p.includes(usefulDetail))) {
+
+    // Place extracted counterparty unit name cleanly into 备注 (without account numbers)
+    if (counterparty) {
+      noteParts.push(`对方：${counterparty}`);
+    } else if (usefulDetail && !noteParts.some((p) => p.includes(usefulDetail))) {
       noteParts.push(usefulDetail);
     }
+    if (txTime) noteParts.push(txTime);
     noteParts.push('自动识别，请核实');
 
     drafts.push({
@@ -897,7 +1024,7 @@ export function parseNotificationsLocally(
       date,
       source,
       note: stripBalanceText(noteParts.join(' · ')).slice(0, 300),
-      rawText: stripBalanceText(seg).slice(0, 600),
+      rawText: stripBalanceText(seg.replace(/[\r\n]+/g, ' ')).slice(0, 600),
       confidence,
       member,
       scope: 'public',
@@ -1060,6 +1187,19 @@ export function parseReceiptOrScreenshotText(
     if (stmt.length > 0) return stmt;
   }
 
+  // Priority 1.5: Single bank app transaction alert screenshot (e.g. 借记卡动账提醒 / 对方账户)
+  if (looksLikeBankAppDetailBlock(cleanFullText)) {
+    const bankAlert = parseNotificationsLocally(cleanFullText, members, defaultLedger);
+    if (bankAlert.length > 0) {
+      return bankAlert.map((d) => ({
+        ...d,
+        title: d.category,
+        source: 'bank',
+        note: d.note.replace('自动识别，请核实', '截图离线识别'),
+      }));
+    }
+  }
+
   // Priority 2: Multi-line notification/bill list
   if (!looksLikeSingleReceipt(lines, cleanFullText)) {
     const multi = parseNotificationsLocally(fullText, members, defaultLedger);
@@ -1091,7 +1231,7 @@ export function parseReceiptOrScreenshotText(
   const hasRedAmount = /\[红\][^\d|\n]{0,10}\d/.test(fullText);
   const hasGreenAmount = /\[绿\][^\d|\n]{0,10}[-+]?\d/.test(fullText);
   const isIncome =
-    /(?:收款成功|已收款|收到转账|已入账|工资条|实发工资|入账金额|\+\s*\d+\.\d{2})/.test(cleanFullText) ||
+    /(?:收款成功|已收款|收到转账|已入账|存入|动账类型\s*[:：]\s*(?:转入|存入|汇入|收入)|工资条|实发工资|入账金额|\+\s*\d+\.\d{2})/.test(cleanFullText) ||
     (hasRedAmount && !hasGreenAmount && !/(?:支付成功|付款成功|实付|应付|消费|扣款|找零)/.test(cleanFullText));
   const type: 'income' | 'expense' =
     isIncome && !/(?:支付成功|付款成功|实付|应付|消费|扣款|找零)/.test(cleanFullText)
@@ -1103,12 +1243,15 @@ export function parseReceiptOrScreenshotText(
     ? 'wechat'
     : /支付宝|花呗|余额宝|蚂蚁/.test(cleanFullText)
       ? 'alipay'
-      : bankTag && /交易明细|动账|电子回单/.test(cleanFullText)
+      : (bankTag || /动账提醒|动账通知|对方账户/.test(cleanFullText)) && /交易明细|动账|电子回单|对方账户/.test(cleanFullText)
         ? 'bank'
         : 'receipt';
 
   const category = detectCategory(type, cleanFullText);
-  const merchantDetail = extractUsefulDetailText([extractReceiptMerchant(lines, category, bankTag)]);
+  const counterparty = extractCounterpartyUnit(cleanFullText);
+  const merchantDetail = counterparty
+    ? ''
+    : extractUsefulDetailText([extractReceiptMerchant(lines, category, bankTag)]);
   const receiptTime = extractReceiptTime(cleanFullText);
   const orderInfo = extractOrderNumber(lines, cleanFullText);
 
@@ -1118,7 +1261,9 @@ export function parseReceiptOrScreenshotText(
   else if (source === 'alipay') noteParts.push('支付宝截图识别');
   else if (source === 'bank') noteParts.push(`${bankTag || '银行'}截图识别`);
   else noteParts.push('小票拍照/截图识别');
-  if (merchantDetail && merchantDetail !== category && merchantDetail !== `${bankTag}${category}`) {
+  if (counterparty) {
+    noteParts.push(`对方：${counterparty}`);
+  } else if (merchantDetail && merchantDetail !== category && merchantDetail !== `${bankTag}${category}`) {
     noteParts.push(merchantDetail);
   }
   if (receiptTime) noteParts.push(receiptTime);

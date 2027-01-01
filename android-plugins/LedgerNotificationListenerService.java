@@ -65,6 +65,8 @@ public class LedgerNotificationListenerService extends NotificationListenerServi
         }
         // Fallback: if a system/wallet/bank notification explicitly carries bank/WeChat-pay text
         if (combinedText != null && (combinedText.contains("动账")
+                || combinedText.contains("对方账户")
+                || combinedText.contains("对方户名")
                 || combinedText.contains("中国银行")
                 || combinedText.contains("工商银行")
                 || combinedText.contains("建设银行")
@@ -72,6 +74,7 @@ public class LedgerNotificationListenerService extends NotificationListenerServi
                 || combinedText.contains("招商银行")
                 || combinedText.contains("交通银行")
                 || combinedText.contains("邮储银行")
+                || combinedText.contains("中银")
                 || combinedText.contains("微信支付"))) {
             return combinedText.contains("微信支付") ? "wechat" : "bank";
         }
@@ -83,7 +86,7 @@ public class LedgerNotificationListenerService extends NotificationListenerServi
         String piece = cs.toString().trim();
         if (piece.isEmpty()) return;
         if (sb.indexOf(piece) >= 0) return;
-        if (sb.length() > 0) sb.append(" ");
+        if (sb.length() > 0) sb.append("\n");
         sb.append(piece);
     }
 
@@ -154,7 +157,10 @@ public class LedgerNotificationListenerService extends NotificationListenerServi
         // Also inspect tickerText (some bank apps & WeChat Pay fallback here)
         appendIfNew(bodyBuilder, notification.tickerText);
 
-        String combined = (title + " " + bodyBuilder.toString()).trim();
+        String body = bodyBuilder.toString().trim();
+        String combined = title.isEmpty()
+                ? body
+                : (body.isEmpty() ? title : (title + "\n" + body));
         if (combined.isEmpty()) return;
 
         String source = classifySource(pkg, combined);

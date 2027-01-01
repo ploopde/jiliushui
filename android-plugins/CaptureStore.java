@@ -21,11 +21,12 @@ public final class CaptureStore {
     private static final String KEY_LAST_LABEL = "last_captured_label";
     private static final String KEY_LAST_TIME = "last_captured_time";
     private static final int MAX_QUEUE = 200;
+    private static final int MAX_TEXT_LEN = 1000;
     private static final int MAX_FINGERPRINTS = 120;
     private static final int MAX_DIAG_LOG = 16;
     private static final int MAX_SCANNED_SMS_IDS = 180;
-    private static final long DEDUP_WINDOW_MS = 10L * 60L * 1000L; // 10 minutes
-    private static final long EXACT_DEDUP_WINDOW_MS = 30L * 60L * 1000L; // 30 minutes
+    private static final long DEDUP_WINDOW_MS = 30L * 60L * 1000L; // 30 minutes
+    private static final long EXACT_DEDUP_WINDOW_MS = 60L * 60L * 1000L; // 60 minutes
 
     // IMPORTANT: (?:,\d{3})+ avoids truncating 4+ digit numbers like 1600 into 160
     private static final String AMOUNT_NUM = "(\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)";
@@ -222,6 +223,14 @@ public final class CaptureStore {
         }
     }
 
+    private static final Pattern COUNTERPARTY_RE = Pattern.compile(
+            "(?:对方账户|对方户名|对方名称|对方单位|对手户名|对手账户|收款单位|付款单位|收款账户|付款账户|收款方|付款方|收款人|付款人|转入方|转出方|汇款人|汇出方|交易对方)"
+    );
+
+    private static boolean hasCounterparty(String text) {
+        return text != null && COUNTERPARTY_RE.matcher(text).find();
+    }
+
     private static int sourcePriority(String source) {
         if ("wechat".equals(source) || "alipay".equals(source)) return 3;
         if ("bank".equals(source)) return 2;
@@ -274,11 +283,12 @@ public final class CaptureStore {
             return false;
         }
         String safeSource = source == null ? "sms" : source;
-        String safeText = cleanText.length() > 600 ? cleanText.substring(0, 600) : cleanText;
+        String safeText = cleanText.length() > MAX_TEXT_LEN ? cleanText.substring(0, MAX_TEXT_LEN) : cleanText;
         String normText = normalizeText(safeText);
         String txType = detectType(safeText);
         long amountCents = extractAmountCents(safeText);
         String cardTail = extractCardTail(safeText);
+        boolean newHasCounterparty = hasCounterparty(safeText);
 
         SharedPreferences prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
         try {
@@ -289,8 +299,10 @@ public final class CaptureStore {
 
             boolean isDuplicate = false;
             String matchedId = "";
+            String matchedSource = "sms";
             int matchedPriority = 0;
             int matchedLen = 0;
+            boolean matchedHasCounterparty = false;
 
             for (int i = fps.length() - 1; i >= 0; i--) {
                 JSONObject fp = fps.optJSONObject(i);
@@ -300,8 +312,10 @@ public final class CaptureStore {
                 if (normText.equals(fp.optString("textNorm")) && age <= EXACT_DEDUP_WINDOW_MS) {
                     isDuplicate = true;
                     matchedId = fp.optString("itemId", "");
-                    matchedPriority = sourcePriority(fp.optString("source", "sms"));
+                    matchedSource = fp.optString("source", "sms");
+                    matchedPriority = sourcePriority(matchedSource);
                     matchedLen = fp.optInt("textLen", 0);
+                    matchedHasCounterparty = fp.optBoolean("hasCounterparty", false);
                     break;
                 }
 
@@ -320,8 +334,10 @@ public final class CaptureStore {
                     if (isCrossChannel || isBankOrSmsRepeat) {
                         isDuplicate = true;
                         matchedId = fp.optString("itemId", "");
+                        matchedSource = prevSource;
                         matchedPriority = sourcePriority(prevSource);
                         matchedLen = fp.optInt("textLen", 0);
+                        matchedHasCounterparty = fp.optBoolean("hasCounterparty", false);
                         break;
                     }
                 }
@@ -330,9 +346,16 @@ public final class CaptureStore {
             if (isDuplicate) {
                 dedupCount++;
                 int newPriority = sourcePriority(safeSource);
-                boolean newIsRicher = (newPriority > matchedPriority)
+                boolean upgradesSmsToBank = "bank".equals(safeSource) && "sms".equals(matchedSource);
+                boolean addsCounterparty = newHasCounterparty && !matchedHasCounterparty && !"sms".equals(safeSource);
+                boolean newIsRicher = upgradesSmsToBank
+                        || addsCounterparty
+                        || (newPriority > matchedPriority)
                         || (newPriority == matchedPriority && safeText.length() > matchedLen + 6);
+                String diagStatus = "已去重";
                 if (newIsRicher && !matchedId.isEmpty()) {
+                    diagStatus = upgradesSmsToBank || addsCounterparty ? "已升为动账" : "已去重";
+                    boolean replacedInQueue = false;
                     for (int i = 0; i < arr.length(); i++) {
                         JSONObject existing = arr.optJSONObject(i);
                         if (existing != null && matchedId.equals(existing.optString("id"))) {
@@ -342,8 +365,22 @@ public final class CaptureStore {
                             existing.put("title", title == null ? "" : title.trim());
                             existing.put("text", safeText);
                             existing.put("timestamp", eventTimestamp > 0 ? eventTimestamp : now);
+                            replacedInQueue = true;
                             break;
                         }
+                    }
+                    // If the earlier SMS was already pulled out of queue, still deliver this richer bank alert
+                    // so JS-side dedup can enrich the existing SMS record with 对方账户!
+                    if (!replacedInQueue && (upgradesSmsToBank || addsCounterparty)) {
+                        JSONObject upgraded = new JSONObject();
+                        upgraded.put("id", UUID.randomUUID().toString());
+                        upgraded.put("packageName", packageName == null ? "" : packageName);
+                        upgraded.put("appLabel", appLabel == null ? "" : appLabel);
+                        upgraded.put("source", safeSource);
+                        upgraded.put("title", title == null ? "" : title.trim());
+                        upgraded.put("text", safeText);
+                        upgraded.put("timestamp", eventTimestamp > 0 ? eventTimestamp : now);
+                        arr.put(upgraded);
                     }
                     for (int i = fps.length() - 1; i >= 0; i--) {
                         JSONObject fp = fps.optJSONObject(i);
@@ -351,18 +388,21 @@ public final class CaptureStore {
                             fp.put("source", safeSource);
                             fp.put("textNorm", normText);
                             fp.put("textLen", safeText.length());
+                            fp.put("hasCounterparty", newHasCounterparty || matchedHasCounterparty);
                             if (!cardTail.isEmpty()) fp.put("cardTail", cardTail);
                             fp.put("timestamp", now);
                             break;
                         }
                     }
+                } else if ("sms".equals(safeSource) && "bank".equals(matchedSource)) {
+                    diagStatus = "动账优先已略";
                 }
                 prefs.edit()
                         .putString(KEY_QUEUE, arr.toString())
                         .putString(KEY_FINGERPRINTS, fps.toString())
                         .putInt(KEY_DEDUP_COUNT, dedupCount)
                         .apply();
-                recordDiag(context, safeSource, appLabel, "已去重", safeText);
+                recordDiag(context, safeSource, appLabel, diagStatus, safeText);
                 return false;
             }
 
@@ -393,6 +433,7 @@ public final class CaptureStore {
             fp.put("cardTail", cardTail);
             fp.put("textNorm", normText);
             fp.put("textLen", safeText.length());
+            fp.put("hasCounterparty", newHasCounterparty);
             fp.put("timestamp", now);
             fps.put(fp);
 
@@ -412,7 +453,18 @@ public final class CaptureStore {
     public static synchronized JSONArray readAll(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
         try {
-            return new JSONArray(prefs.getString(KEY_QUEUE, "[]"));
+            JSONArray raw = new JSONArray(prefs.getString(KEY_QUEUE, "[]"));
+            // Return bank/wallet notifications ahead of SMS so bank app alerts always take priority
+            JSONArray prioritized = new JSONArray();
+            for (int targetP = 3; targetP >= 1; targetP--) {
+                for (int i = 0; i < raw.length(); i++) {
+                    JSONObject obj = raw.optJSONObject(i);
+                    if (obj != null && sourcePriority(obj.optString("source", "sms")) == targetP) {
+                        prioritized.put(obj);
+                    }
+                }
+            }
+            return prioritized;
         } catch (Exception ignored) {
             return new JSONArray();
         }

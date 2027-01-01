@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.6.3';
-export const APP_VERSION_CODE = 10603;
-export const APP_SEMVER = '1.6.3';
+export const APP_VERSION = 'v1.6.4';
+export const APP_VERSION_CODE = 10604;
+export const APP_SEMVER = '1.6.4';
 export const APP_BUILD_DATE = '2027-01-01';
 
 export interface VersionEntry {
@@ -11,6 +11,16 @@ export interface VersionEntry {
 }
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.6.4',
+    date: '2027-01-01',
+    title: '自动记账改为“银行 App 动账优先”，自动提取对方单位写入备注',
+    notes: [
+      '调整自动记账优先级：各银行 App 动账提醒优先于银行短信通知；无动账提醒时仍由短信自动兜底补录。若先收到短信、后收到银行动账提醒，会自动用动账提醒升级补全原账单备注，不重复记账',
+      '自动提取动账提醒中“对方账户/对方户名/收付款方”里的单位或姓名（自动剔除后面的账号数字与星号，如“中国人民武装警察部队研究院0200****9648”仅提取“中国人民武装警察部队研究院”），以“对方：单位名”写入备注',
+      '保留动账通知多行结构、扩大捕获长度与 30 分钟跨渠道去重窗口；无论后台推送、粘贴文本还是上传动账提醒截图，都能准确识别对方单位并归入备注',
+    ],
+  },
   {
     version: 'v1.6.3',
     date: '2027-01-01',

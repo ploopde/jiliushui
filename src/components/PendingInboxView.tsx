@@ -35,7 +35,7 @@ import {
 } from '../constants';
 import { formatMoney, parseCsvBills, timestampToLocalIso, todayIso } from '../lib/format';
 import { parseNotificationsLocally, parseReceiptOrScreenshotText } from '../lib/localParser';
-import { deduplicateDrafts, findDuplicateTransactions } from '../lib/dedup';
+import { DedupUpgrade, deduplicateDrafts, findDuplicateTransactions } from '../lib/dedup';
 import {
   AutoCapturePrefs,
   AutoCaptureStatus,
@@ -81,6 +81,7 @@ interface PendingInboxViewProps {
   onIgnoreItem: (item: PendingItemRecord) => Promise<void>;
   onDeleteTransaction: (id: string) => Promise<void>;
   onBatchConfirmAll: () => Promise<void>;
+  onApplyDedupUpgrades?: (upgrades: DedupUpgrade[]) => Promise<void>;
 }
 
 export function PendingInboxView({
@@ -96,6 +97,7 @@ export function PendingInboxView({
   onIgnoreItem,
   onDeleteTransaction,
   onBatchConfirmAll,
+  onApplyDedupUpgrades,
 }: PendingInboxViewProps) {
   const [text, setText] = useState('');
   const [parsing, setParsing] = useState(false);
@@ -160,19 +162,26 @@ export function PendingInboxView({
     drafts: Array<ParsedDraft & { _dedupKey?: string }>,
     originLabel: string
   ) => {
-    const { unique, skipped } = deduplicateDrafts(drafts, pendingRef.current, txRef.current);
+    const { unique, skipped, upgrades } = deduplicateDrafts(drafts, pendingRef.current, txRef.current);
+    if (upgrades.length > 0 && onApplyDedupUpgrades) {
+      await onApplyDedupUpgrades(upgrades);
+    }
     // Strip internal _dedupKey before persisting to localStorage / Firestore
     const cleanUnique: ParsedDraft[] = unique.map(({ _dedupKey: _drop, ...rest }) => rest);
+    const upgradeNote =
+      upgrades.length > 0 ? `，已用动账提醒补全 ${upgrades.length} 笔对方单位` : '';
     const dedupNote =
       skipped > 0
-        ? `（已自动拦截 ${skipped} 笔重复提醒，短信/银行动账同笔只记一次）`
+        ? `（已自动拦截 ${skipped} 笔重复提醒${upgradeNote}，同笔只记一次）`
         : '';
 
     if (cleanUnique.length === 0) {
       setParseHint(
-        skipped > 0
-          ? `${originLabel}：已自动拦截 ${skipped} 笔重复通知（金额、日期与已有记录相同），未重复记账。`
-          : `${originLabel}：没有可入账的新记录。`
+        upgrades.length > 0
+          ? `${originLabel}：已用银行 App 动账提醒补全 ${upgrades.length} 笔已有账单的对方单位到备注，未重复记账。`
+          : skipped > 0
+            ? `${originLabel}：已自动拦截 ${skipped} 笔重复通知（金额、日期与已有记录相同），未重复记账。`
+            : `${originLabel}：没有可入账的新记录。`
       );
       return;
     }
@@ -233,17 +242,20 @@ export function PendingInboxView({
         }
         return;
       }
-      const allowed = events.filter((e) => {
-        if (e.source === 'wechat' && !prefs.wechatEnabled) return false;
-        if (e.source === 'alipay' && !prefs.alipayEnabled) return false;
-        if (e.source === 'sms' && !prefs.smsEnabled) return false;
-        if (e.source === 'bank' && !prefs.bankEnabled) return false;
-        return true;
-      });
+      const eventPriority = (s: string) => (s === 'wechat' || s === 'alipay' ? 3 : s === 'bank' ? 2 : 1);
+      const allowed = events
+        .filter((e) => {
+          if (e.source === 'wechat' && !prefs.wechatEnabled) return false;
+          if (e.source === 'alipay' && !prefs.alipayEnabled) return false;
+          if (e.source === 'sms' && !prefs.smsEnabled) return false;
+          if (e.source === 'bank' && !prefs.bankEnabled) return false;
+          return true;
+        })
+        .sort((a, b) => eventPriority(b.source) - eventPriority(a.source));
       const collected: ParsedDraft[] = [];
       for (const ev of allowed) {
         const parsed = parseNotificationsLocally(
-          `${ev.title ? `${ev.title} ` : ''}${ev.text}`,
+          `${ev.title ? `${ev.title}\n` : ''}${ev.text}`,
           settings.members,
           settings.ledgers[0] || '日常家庭账',
           ev.source,
@@ -642,24 +654,24 @@ export function PendingInboxView({
       onAction: handleOpenNotifSettings,
     },
     {
-      key: 'smsEnabled' as const,
-      title: '银行短信通知',
-      desc: '工资/转入/汇入/房贷扣款与补扫收件箱',
-      icon: Mail,
-      iconBg: 'bg-[#FEF3DF] text-[#B45309] border border-[#F5D6A0]',
-      ready: nativeStatus.smsPermissionGranted || nativeStatus.notificationListenerEnabled,
-      actionLabel: nativeStatus.smsPermissionGranted ? '已授权' : '开启短信权限',
-      onAction: handleRequestSms,
-    },
-    {
       key: 'bankEnabled' as const,
-      title: '各银行 App 动账',
-      desc: '工/建/农/中/招/交/邮储等推送通知',
+      title: '各银行 App 动账（优先）',
+      desc: '优先截取 · 自动提取对方单位写入备注（工/建/农/中/招/交/邮储等）',
       icon: Building2,
       iconBg: 'bg-[#EFEAFE] text-[#5B21B6] border border-[#D4C7FA]',
       ready: nativeStatus.notificationListenerEnabled,
       actionLabel: nativeStatus.notificationListenerEnabled ? '已授权' : '去开启通知权限',
       onAction: handleOpenNotifSettings,
+    },
+    {
+      key: 'smsEnabled' as const,
+      title: '银行短信通知（兜底）',
+      desc: '无动账提醒时自动补录，后续收到动账将自动补全对方单位',
+      icon: Mail,
+      iconBg: 'bg-[#FEF3DF] text-[#B45309] border border-[#F5D6A0]',
+      ready: nativeStatus.smsPermissionGranted || nativeStatus.notificationListenerEnabled,
+      actionLabel: nativeStatus.smsPermissionGranted ? '已授权' : '开启短信权限',
+      onAction: handleRequestSms,
     },
   ];
 
@@ -675,7 +687,7 @@ export function PendingInboxView({
             </h2>
             <p className="text-xs text-white/78 mt-1 leading-snug">
               {nativeStatus.supported
-                ? '后台监听微信钱包/红包、支付宝、银行短信与动账通知，并自动补扫漏掉的银行短信'
+                ? '优先截取各银行 App 动账提醒（自动提取对方单位写入备注），无动账时以短信通知兜底'
                 : '安卓安装包已内置原生监听；网页版可使用粘贴、剪贴板或导入 CSV'}
             </p>
           </div>
@@ -748,7 +760,7 @@ export function PendingInboxView({
           <div className="mt-2 flex items-center justify-between text-[11px] text-white/80">
             <span className="inline-flex items-center gap-1 truncate">
               <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-              短信+银行动账自动去重
+              银行动账优先 · 短信兜底去重
             </span>
             <button
               type="button"
