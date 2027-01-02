@@ -13,7 +13,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { AlertTriangle, Download, Printer, RefreshCw, Wallet } from 'lucide-react';
+import { AlertTriangle, Download, Hash, Printer, RefreshCw, Target, Wallet } from 'lucide-react';
 import {
   HouseholdSettings,
   PeriodSummaryRecord,
@@ -103,7 +103,10 @@ export function AnalyticsView({
   );
 
   const effectiveTransactions = useMemo(
-    () => (excludePassThrough ? transactions.filter((t) => !isExcludedFromHouseholdStats(t)) : transactions),
+    () =>
+      transactions.filter(
+        (t) => t.type !== 'transfer' && (!excludePassThrough || !isExcludedFromHouseholdStats(t))
+      ),
     [transactions, excludePassThrough]
   );
 
@@ -130,6 +133,7 @@ export function AnalyticsView({
     const expCpMap = new Map<string, number>();
     const incCpMap = new Map<string, number>();
     const memberMap = new Map<string, number>();
+    const tagMap = new Map<string, number>();
     const monthBucket = new Map<number, { income: number; expense: number }>();
     const expenseItems: TransactionRecord[] = [];
 
@@ -146,7 +150,7 @@ export function AnalyticsView({
         b.income += t.amount;
         incCatMap.set(t.category, (incCatMap.get(t.category) || 0) + t.amount);
         if (cp) incCpMap.set(cp, (incCpMap.get(cp) || 0) + t.amount);
-      } else {
+      } else if (t.type === 'expense') {
         expense += t.amount;
         b.expense += t.amount;
         expenseItems.push(t);
@@ -154,6 +158,11 @@ export function AnalyticsView({
         expCatMap.set(t.category, (expCatMap.get(t.category) || 0) + t.amount);
         memberMap.set(t.member, (memberMap.get(t.member) || 0) + t.amount);
         if (cp) expCpMap.set(cp, (expCpMap.get(cp) || 0) + t.amount);
+        if (Array.isArray(t.tags)) {
+          for (const tg of t.tags) {
+            if (tg && tg.trim()) tagMap.set(tg.trim(), (tagMap.get(tg.trim()) || 0) + t.amount);
+          }
+        }
       }
       monthBucket.set(mNum, b);
     }
@@ -162,14 +171,14 @@ export function AnalyticsView({
     let prevExpense = 0;
     for (const t of prevRows) {
       if (t.type === 'income') prevIncome += t.amount;
-      else prevExpense += t.amount;
+      else if (t.type === 'expense') prevExpense += t.amount;
     }
 
     let yoyIncome = 0;
     let yoyExpense = 0;
     for (const t of yoyRows) {
       if (t.type === 'income') yoyIncome += t.amount;
-      else yoyExpense += t.amount;
+      else if (t.type === 'expense') yoyExpense += t.amount;
     }
 
     const toSortedList = (map: Map<string, number>, total: number) =>
@@ -241,6 +250,7 @@ export function AnalyticsView({
       incCats: toSortedList(incCatMap, income),
       expCounterparties: toSortedList(expCpMap, expense).slice(0, 6),
       incCounterparties: toSortedList(incCpMap, income).slice(0, 6),
+      tagTotals: toSortedList(tagMap, expense).slice(0, 10),
       members: toSortedList(memberMap, expense),
       monthlySeries,
       trend12Series,
@@ -249,6 +259,23 @@ export function AnalyticsView({
       notableNotes,
     };
   }, [effectiveTransactions, range, year, now]);
+
+  const categoryBudgetProgress = useMemo(() => {
+    const entries = Object.entries(settings.categoryBudgets || {}).filter(
+      ([, v]) => Number.isFinite(v) && Number(v) > 0
+    );
+    if (entries.length === 0) return [];
+    const monthsCount = Math.max(1, range.months.length);
+    const spentMap = new Map(stats.expCats.map((c) => [c.name, c.value]));
+    return entries
+      .map(([cat, monthlyLimit]) => {
+        const limit = Number(monthlyLimit) * monthsCount;
+        const spent = spentMap.get(cat) || 0;
+        const percent = limit > 0 ? Math.round((spent / limit) * 100) : 0;
+        return { cat, spent, limit, percent, over: spent > limit, warn: spent >= limit * 0.85 };
+      })
+      .sort((a, b) => b.percent - a.percent);
+  }, [settings.categoryBudgets, stats.expCats, range.months.length]);
 
   const savedSummary = useMemo(
     () => summaries.find((s) => s.periodKey === range.periodKey) || null,
@@ -785,6 +812,69 @@ export function AnalyticsView({
               </div>
             )}
           </section>
+
+          {categoryBudgetProgress.length > 0 && (
+            <section className="card-elevated rounded-2xl p-5">
+              <div className="flex items-center gap-1.5 mb-3">
+                <Target className="w-4 h-4 text-[#15805D]" />
+                <h2 className="text-base font-semibold text-[#16211C]">
+                  分项预算执行（{range.months.length > 1 ? `按${range.months.length}个月折算` : '本月'}）
+                </h2>
+              </div>
+              <div className="space-y-3">
+                {categoryBudgetProgress.map((b) => (
+                  <div key={b.cat}>
+                    <div className="flex items-center justify-between text-xs mb-1">
+                      <span className="font-semibold text-[#1A2B23]">{b.cat}</span>
+                      <span
+                        className={`tabular-nums font-semibold ${
+                          b.over ? 'text-[#B42318]' : b.warn ? 'text-[#B45309]' : 'text-[#146546]'
+                        }`}
+                      >
+                        {formatMoney(b.spent, settings.hideAmounts)} / {formatMoney(b.limit, settings.hideAmounts)}（
+                        {b.percent}%）
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-[#EEF1EC] overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${
+                          b.over ? 'bg-[#D92D20]' : b.warn ? 'bg-[#D97706]' : 'bg-[#15805D]'
+                        }`}
+                        style={{ width: `${Math.min(100, Math.max(3, b.percent))}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {stats.tagTotals.length > 0 && (
+            <section className="card-elevated rounded-2xl p-5">
+              <div className="flex items-center gap-1.5 mb-3">
+                <Hash className="w-4 h-4 text-[#1D4ED8]" />
+                <h2 className="text-base font-semibold text-[#16211C]">自由标签花销排行</h2>
+              </div>
+              <div className="space-y-2.5">
+                {stats.tagTotals.map((tg) => (
+                  <div key={tg.name} className="flex items-center justify-between gap-2 text-xs">
+                    <span className="px-2 py-0.5 rounded-md bg-[#EBF3EE] text-[#146546] font-semibold">
+                      #{tg.name}
+                    </span>
+                    <div className="flex-1 mx-2 h-1.5 rounded-full bg-[#EEF1EC] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[#1D4ED8]"
+                        style={{ width: `${Math.max(4, tg.percent)}%` }}
+                      />
+                    </div>
+                    <span className="tabular-nums font-semibold text-[#16211C] whitespace-nowrap">
+                      {formatMoney(tg.value, settings.hideAmounts)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       </div>
 

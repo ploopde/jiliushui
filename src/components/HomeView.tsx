@@ -9,12 +9,14 @@ import {
   Eye,
   EyeOff,
   Image as ImageIcon,
+  Lock,
   Mic,
   PieChart,
   Plus,
   Repeat,
   Search,
   ShieldAlert,
+  Target,
   Users,
   Wallet,
   X,
@@ -34,14 +36,17 @@ interface HomeViewProps {
   settings: HouseholdSettings;
   selectedMonth: string;
   accountsNetWorth?: number | null;
+  savingsGoalsCount?: number;
   backupReminder?: { shouldRemind: boolean; daysSince: number | null };
   onDismissBackupReminder?: () => void;
   onChangeMonth: (nextMonth: string) => void;
   onToggleHideAmounts: () => void;
+  onToggleHidePrivate?: () => void;
   onSearchJump: (query: string) => void;
   onAddNew: () => void;
   onOpenVoice?: () => void;
   onOpenAccounts?: () => void;
+  onOpenGoals?: () => void;
   onEdit: (tx: TransactionRecord) => void;
   onOpenLedger: () => void;
   onOpenPending: () => void;
@@ -68,14 +73,17 @@ export function HomeView({
   settings,
   selectedMonth,
   accountsNetWorth = null,
+  savingsGoalsCount = 0,
   backupReminder,
   onDismissBackupReminder,
   onChangeMonth,
   onToggleHideAmounts,
+  onToggleHidePrivate,
   onSearchJump,
   onAddNew,
   onOpenVoice,
   onOpenAccounts,
+  onOpenGoals,
   onEdit,
   onOpenLedger,
   onOpenPending,
@@ -100,12 +108,31 @@ export function HomeView({
   const monthTotals = useMemo(() => {
     let income = 0;
     let expense = 0;
+    const catExp = new Map<string, number>();
     for (const t of monthTransactions) {
+      if (t.type === 'transfer') continue;
       if (t.type === 'income') income += t.amount;
-      else expense += t.amount;
+      else {
+        expense += t.amount;
+        catExp.set(t.category, (catExp.get(t.category) || 0) + t.amount);
+      }
     }
-    return { income, expense, net: income - expense };
+    return { income, expense, net: income - expense, catExp };
   }, [monthTransactions]);
+
+  const budgetAlerts = useMemo(() => {
+    const map = settings.categoryBudgets || {};
+    return Object.entries(map)
+      .filter(([, limit]) => Number(limit) > 0)
+      .map(([cat, limit]) => {
+        const spent = monthTotals.catExp.get(cat) || 0;
+        const pct = Math.round((spent / Number(limit)) * 100);
+        return { cat, spent, limit: Number(limit), pct, over: spent > Number(limit) };
+      })
+      .filter((a) => a.pct >= 85)
+      .sort((a, b) => b.pct - a.pct)
+      .slice(0, 2);
+  }, [settings.categoryBudgets, monthTotals.catExp]);
 
   const recentItems = useMemo(
     () =>
@@ -204,18 +231,33 @@ export function HomeView({
             </span>
           </div>
           <div className="flex items-center gap-1 shrink-0">
+            {onToggleHidePrivate && (
+              <button
+                type="button"
+                onClick={onToggleHidePrivate}
+                title="一键隐藏/显示“个人自用”小金库账目"
+                className={`min-h-[30px] px-2 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
+                  settings.hidePrivateLedger
+                    ? 'bg-white text-[#146546]'
+                    : 'bg-white/14 text-white/95 hover:bg-white/22'
+                }`}
+              >
+                <Lock className="w-3 h-3" />
+                {settings.hidePrivateLedger ? '仅公账' : '含个人'}
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenFeatureIntro}
-              className="min-h-[34px] px-2.5 rounded-xl text-xs font-medium text-white/95 hover:bg-white/15 transition-colors whitespace-nowrap cursor-pointer"
+              className="min-h-[34px] px-2 rounded-xl text-xs font-medium text-white/95 hover:bg-white/15 transition-colors whitespace-nowrap cursor-pointer"
             >
-              功能介绍
+              介绍
             </button>
             <button
               type="button"
               onClick={onToggleHideAmounts}
               aria-label={settings.hideAmounts ? '显示金额' : '隐藏金额'}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-white/90 hover:bg-white/15 transition-colors cursor-pointer"
+              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-white/90 hover:bg-white/15 transition-colors cursor-pointer"
             >
               {settings.hideAmounts ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
             </button>
@@ -425,22 +467,57 @@ export function HomeView({
           </div>
         )}
 
-        {accountsNetWorth !== null && onOpenAccounts && (
-          <button
-            type="button"
-            onClick={onOpenAccounts}
-            className="mt-2.5 w-full pt-2 border-t border-[#CDE2D7] flex items-center justify-between text-[11.5px] text-[#14533E] cursor-pointer"
-          >
-            <span className="inline-flex items-center gap-1 font-medium">
-              <Wallet className="w-3.5 h-3.5" />
-              预估家庭净资产
-            </span>
-            <span className="font-bold tabular-nums inline-flex items-center gap-0.5">
-              {accountsNetWorth < 0 ? '-' : ''}¥{formatMoney(Math.abs(accountsNetWorth), settings.hideAmounts)}
-              <ChevronRight className="w-3.5 h-3.5" />
-            </span>
-          </button>
+        {budgetAlerts.length > 0 && (
+          <div className="mt-2 pt-2 border-t border-[#CDE2D7] space-y-1">
+            {budgetAlerts.map((a) => (
+              <button
+                key={a.cat}
+                type="button"
+                onClick={onOpenAnalytics}
+                className="w-full flex items-center justify-between text-[11px] cursor-pointer"
+              >
+                <span className={`font-semibold truncate ${a.over ? 'text-[#B42318]' : 'text-[#B45309]'}`}>
+                  分项提醒：{a.cat} {a.over ? '已超支' : `已用 ${a.pct}%`}
+                </span>
+                <span className="tabular-nums text-[#3F594D] whitespace-nowrap ml-2">
+                  {formatMoney(a.spent, settings.hideAmounts)} / {formatMoney(a.limit, settings.hideAmounts)}
+                </span>
+              </button>
+            ))}
+          </div>
         )}
+
+        {(accountsNetWorth !== null && onOpenAccounts) || onOpenGoals ? (
+          <div className="mt-2.5 pt-2 border-t border-[#CDE2D7] flex items-center justify-between gap-2 text-[11.5px] text-[#14533E]">
+            {accountsNetWorth !== null && onOpenAccounts ? (
+              <button
+                type="button"
+                onClick={onOpenAccounts}
+                className="inline-flex items-center gap-1 font-medium cursor-pointer truncate"
+              >
+                <Wallet className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  净资产{' '}
+                  <strong className="tabular-nums">
+                    {accountsNetWorth < 0 ? '-' : ''}¥{formatMoney(Math.abs(accountsNetWorth), settings.hideAmounts)}
+                  </strong>
+                </span>
+              </button>
+            ) : (
+              <span />
+            )}
+            {onOpenGoals && (
+              <button
+                type="button"
+                onClick={onOpenGoals}
+                className="inline-flex items-center gap-1 font-semibold text-[#14533E] bg-white border border-[#9EC3B1] rounded-lg px-2 py-0.5 whitespace-nowrap cursor-pointer shrink-0"
+              >
+                <Target className="w-3 h-3" />
+                存钱目标{savingsGoalsCount > 0 ? `(${savingsGoalsCount})` : ''}
+              </button>
+            )}
+          </div>
+        ) : null}
       </section>
 
       {/* 2 Highlight Feature Cards (Circles 2 & 3: compact horizontal, tinted surface & crisp colored borders) */}
@@ -554,10 +631,14 @@ export function HomeView({
                 </div>
                 <span
                   className={`text-sm font-bold tabular-nums whitespace-nowrap shrink-0 ${
-                    item.type === 'income' ? 'text-[#146546]' : 'text-[#16211C]'
+                    item.type === 'transfer'
+                      ? 'text-[#1D4ED8]'
+                      : item.type === 'income'
+                        ? 'text-[#146546]'
+                        : 'text-[#16211C]'
                   }`}
                 >
-                  {item.type === 'income' ? '+' : '-'}
+                  {item.type === 'transfer' ? '⇄ ' : item.type === 'income' ? '+' : '-'}
                   {formatMoney(item.amount, settings.hideAmounts)}
                 </span>
               </button>

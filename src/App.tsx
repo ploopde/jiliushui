@@ -76,6 +76,10 @@ import { SettingsView } from './components/SettingsView';
 import { EntryDraftPrefill, LedgerEntrySheet } from './components/LedgerEntrySheet';
 import { AccountsModal } from './components/AccountsModal';
 import { QuickVoiceModal } from './components/QuickVoiceModal';
+import { AppLockGate } from './components/AppLockGate';
+import { SavingsGoalsModal } from './components/SavingsGoalsModal';
+import { shouldRequireUnlockOnOpen } from './lib/appLock';
+import { loadSavingsGoals, saveSavingsGoals, SavingsGoal } from './lib/savingsGoals';
 import {
   AAGroup,
   calculateAASettlement,
@@ -97,6 +101,7 @@ import {
 import {
   getActiveExpenseCategories,
   getActiveIncomeCategories,
+  getAvailableTags,
   getNoteTemplates,
 } from './lib/categories';
 import { applyCounterpartyMemoryToDraft } from './lib/counterpartyMemory';
@@ -108,6 +113,8 @@ import {
   loadAutoCapturePrefs,
   pullNativeCapturedEvents,
   saveAutoCapturePrefs,
+  setAndroidNotifyQuickJump,
+  updateAndroidWidgetData,
 } from './lib/autoCaptureBridge';
 import { parseNotificationsLocally } from './lib/localParser';
 import { DedupUpgrade, deduplicateDrafts } from './lib/dedup';
@@ -179,11 +186,21 @@ function LedgerApp() {
     saveAccounts(accounts);
   }, [accounts]);
 
+  const [savingsGoals, setSavingsGoals] = useState<SavingsGoal[]>(() => loadSavingsGoals());
+  useEffect(() => {
+    saveSavingsGoals(savingsGoals);
+  }, [savingsGoals]);
+
+  const [unlocked, setUnlocked] = useState(false);
+  const lockInitCheckedRef = useRef(false);
+  const autoRecurringDoneRef = useRef(false);
+
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<TransactionRecord | null>(null);
   const [entryPrefill, setEntryPrefill] = useState<EntryDraftPrefill | null>(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [accountsOpen, setAccountsOpen] = useState(false);
+  const [goalsOpen, setGoalsOpen] = useState(false);
   const [backupTick, setBackupTick] = useState(0);
   const [toast, setToast] = useState('');
 
@@ -224,14 +241,48 @@ function LedgerApp() {
     return unsub;
   }, [isNativeApp]);
 
-  // Load local data immediately when local mode is active
+  // Load local data immediately when local mode is active + auto-post due recurring bills once
   useEffect(() => {
     if (!localMode) return;
     const localDb = loadLocalDb();
+    let loadedTx = localDb.transactions;
+    let loadedRec = localDb.recurring;
+
+    if (!autoRecurringDoneRef.current) {
+      autoRecurringDoneRef.current = true;
+      const curMonth = currentMonthKey();
+      const todayDay = new Date().getDate();
+      const dueAuto = loadedRec.filter(
+        (r) => r.active && r.autoPost && r.lastPostedMonth !== curMonth && todayDay >= r.dayOfMonth
+      );
+      if (dueAuto.length > 0) {
+        const autoTxs: TransactionRecord[] = dueAuto.map((b) => ({
+          id: makeLocalId('tx'),
+          ownerId: 'local_device',
+          type: b.type,
+          amount: b.amount,
+          category: b.category,
+          title: b.title,
+          date: clampDayToMonth(curMonth, b.dayOfMonth),
+          member: b.member,
+          scope: b.scope,
+          ledger: b.ledger,
+          source: 'recurring',
+          note: b.note ? `${b.note}（自动入账）` : '固定账单到日自动入账',
+        }));
+        const dueIds = new Set(dueAuto.map((d) => d.id));
+        loadedTx = [...autoTxs, ...loadedTx];
+        loadedRec = loadedRec.map((r) => (dueIds.has(r.id) ? { ...r, lastPostedMonth: curMonth } : r));
+        window.setTimeout(() => {
+          showToast(`已自动记入 ${autoTxs.length} 笔到期固定账单`);
+        }, 900);
+      }
+    }
+
     setSettings(localDb.settings);
-    setTransactions(localDb.transactions);
+    setTransactions(loadedTx);
     setPendingItems(localDb.pendingItems.filter((p) => p.status === 'pending'));
-    setRecurring(localDb.recurring);
+    setRecurring(loadedRec);
     setSummaries(localDb.summaries);
   }, [localMode]);
 
@@ -431,6 +482,38 @@ function LedgerApp() {
     else root.classList.remove('large-text');
   }, [settings?.largeText]);
 
+  // Evaluate optional app lock once when settings first load (default 'off' skips lock completely)
+  useEffect(() => {
+    if (!settings || lockInitCheckedRef.current) return;
+    lockInitCheckedRef.current = true;
+    const needsLock = shouldRequireUnlockOnOpen(settings.appLockMode, settings.appLockPinHash);
+    setUnlocked(!needsLock);
+    if (isNativeAndroid()) {
+      setAndroidNotifyQuickJump(Boolean(settings.notifyQuickJump));
+    }
+  }, [settings]);
+
+  // Sync current month overview to Android home screen widget (excluding transfers & hidden private vault)
+  useEffect(() => {
+    if (!localMode || !settings || !isNativeAndroid()) return;
+    const curMonth = currentMonthKey();
+    let income = 0;
+    let expense = 0;
+    for (const t of transactions) {
+      if (!t.date.startsWith(curMonth)) continue;
+      if (t.type === 'transfer') continue;
+      if (settings.hidePrivateLedger && t.scope === 'private') continue;
+      if (t.type === 'income') income += t.amount;
+      else if (t.type === 'expense') expense += t.amount;
+    }
+    updateAndroidWidgetData({
+      monthLabel: `${Number(curMonth.slice(5, 7))}月收支`,
+      expense: Math.round(expense * 100) / 100,
+      budget: Number(settings.monthlyBudget || 0),
+      net: Math.round((income - expense) * 100) / 100,
+    });
+  }, [localMode, settings, transactions]);
+
   // Load or initialize household settings + subscribe to user's private collections (cloud mode)
   const uid = user?.uid;
   useEffect(() => {
@@ -551,6 +634,17 @@ function LedgerApp() {
     () => getNoteTemplates(activeSettings || undefined),
     [activeSettings]
   );
+  const availableTags = useMemo(
+    () => getAvailableTags(activeSettings || undefined),
+    [activeSettings]
+  );
+  const visibleTransactions = useMemo(
+    () =>
+      activeSettings?.hidePrivateLedger
+        ? transactions.filter((t) => t.scope !== 'private')
+        : transactions,
+    [transactions, activeSettings?.hidePrivateLedger]
+  );
   const accountsNetWorth = useMemo(() => {
     if (accounts.length === 0) return null;
     return calculateNetWorth(accounts, transactions).netWorth;
@@ -627,11 +721,25 @@ function LedgerApp() {
     ledger: string;
     note: string;
     reimburseStatus?: ReimburseStatus;
+    fromAccountId?: string;
+    toAccountId?: string;
+    subCategory?: string;
+    tags?: string[];
   }) => {
     const cleanStatus: ReimburseStatus | undefined =
       payload.reimburseStatus && payload.reimburseStatus !== 'none'
         ? payload.reimburseStatus
         : undefined;
+    const cleanTags =
+      Array.isArray(payload.tags) && payload.tags.length > 0
+        ? payload.tags.slice(0, 8)
+        : undefined;
+    const extraFields = {
+      ...(payload.fromAccountId ? { fromAccountId: payload.fromAccountId } : { fromAccountId: undefined }),
+      ...(payload.toAccountId ? { toAccountId: payload.toAccountId } : { toAccountId: undefined }),
+      ...(payload.subCategory ? { subCategory: payload.subCategory } : { subCategory: undefined }),
+      ...(cleanTags ? { tags: cleanTags } : { tags: undefined }),
+    };
     if (localMode) {
       if (payload.id) {
         setTransactions((prev) =>
@@ -649,6 +757,7 @@ function LedgerApp() {
                   ledger: payload.ledger,
                   note: payload.note,
                   reimburseStatus: cleanStatus,
+                  ...extraFields,
                 }
               : t
           )
@@ -669,10 +778,14 @@ function LedgerApp() {
           source: 'manual',
           note: payload.note,
           ...(cleanStatus ? { reimburseStatus: cleanStatus } : {}),
+          ...(payload.fromAccountId ? { fromAccountId: payload.fromAccountId } : {}),
+          ...(payload.toAccountId ? { toAccountId: payload.toAccountId } : {}),
+          ...(payload.subCategory ? { subCategory: payload.subCategory } : {}),
+          ...(cleanTags ? { tags: cleanTags } : {}),
         };
         setTransactions((prev) => [next, ...prev]);
         setSelectedMonth(payload.date.slice(0, 7));
-        showToast('已记入本机账本');
+        showToast(payload.type === 'transfer' ? '已记入内部转账' : '已记入本机账本');
       }
       return;
     }
@@ -766,6 +879,7 @@ function LedgerApp() {
     restoreAuxBackupStores(payload, mode);
     setAAGroups(loadAAGroups());
     setAccounts(loadAccounts());
+    setSavingsGoals(loadSavingsGoals());
 
     if (mode === 'replace') {
       if (payload.settings) {
@@ -1160,6 +1274,7 @@ function LedgerApp() {
     scope: LedgerScope;
     ledger: string;
     note: string;
+    autoPost?: boolean;
   }) => {
     if (localMode) {
       const created: RecurringBillRecord = {
@@ -1424,6 +1539,27 @@ function LedgerApp() {
     );
   }
 
+  if (
+    settings &&
+    !unlocked &&
+    shouldRequireUnlockOnOpen(settings.appLockMode, settings.appLockPinHash)
+  ) {
+    return (
+      <AppLockGate
+        mode={settings.appLockMode || 'off'}
+        pinHash={settings.appLockPinHash}
+        hint={settings.appLockHint}
+        householdName={settings.householdName}
+        onUnlock={() => setUnlocked(true)}
+        onDisableLockAfterForgot={() => {
+          handleUpdateSettings({ appLockMode: 'off', appLockPinHash: '', appLockHint: '' });
+          setUnlocked(true);
+          showToast('已关闭应用锁，全部账目已完整保留');
+        }}
+      />
+    );
+  }
+
   const subTabTitle: Partial<Record<AppTab, string>> = {
     ledger: '流水明细',
     aa: 'AA清账',
@@ -1467,13 +1603,14 @@ function LedgerApp() {
         <main className="flex-1 w-full px-4 pt-4 pb-24">
           {tab === 'home' && (
             <HomeView
-              transactions={transactions}
+              transactions={visibleTransactions}
               pendingCount={pendingItems.length}
               aaGroupCount={aaGroups.length}
               aaUnsettledCount={aaUnsettledCount}
               settings={activeSettings}
               selectedMonth={selectedMonth}
               accountsNetWorth={accountsNetWorth}
+              savingsGoalsCount={savingsGoals.length}
               backupReminder={backupReminder}
               onDismissBackupReminder={() => {
                 dismissBackupReminder(7);
@@ -1483,6 +1620,11 @@ function LedgerApp() {
               onToggleHideAmounts={() =>
                 handleUpdateSettings({ hideAmounts: !activeSettings.hideAmounts })
               }
+              onToggleHidePrivate={() => {
+                const next = !activeSettings.hidePrivateLedger;
+                handleUpdateSettings({ hidePrivateLedger: next });
+                showToast(next ? '已隐藏“个人自用”小金库账目' : '已恢复显示全部账目');
+              }}
               onSearchJump={(q) => {
                 setLedgerSearchSeed(q);
                 setTab('ledger');
@@ -1494,6 +1636,7 @@ function LedgerApp() {
               }}
               onOpenVoice={() => setVoiceOpen(true)}
               onOpenAccounts={() => setAccountsOpen(true)}
+              onOpenGoals={() => setGoalsOpen(true)}
               onEdit={(tx) => {
                 setEditingTx(tx);
                 setEntryPrefill(null);
@@ -1519,7 +1662,7 @@ function LedgerApp() {
 
           {tab === 'ledger' && (
             <TransactionListView
-              transactions={transactions}
+              transactions={visibleTransactions}
               recurring={recurring}
               pendingCount={pendingItems.length}
               settings={activeSettings}
@@ -1580,7 +1723,7 @@ function LedgerApp() {
 
           {tab === 'analytics' && (
             <AnalyticsView
-              transactions={transactions}
+              transactions={visibleTransactions}
               summaries={summaries}
               settings={activeSettings}
               localMode={localMode}
@@ -1606,6 +1749,8 @@ function LedgerApp() {
               onSeedDemo={handleSeedDemo}
               onSignOut={handleSignOut}
               onOpenAccounts={() => setAccountsOpen(true)}
+              onOpenGoals={() => setGoalsOpen(true)}
+              savingsGoalsCount={savingsGoals.length}
               onRestoreFullBackup={localMode ? handleRestoreFullBackup : undefined}
               onBackupCompleted={() => setBackupTick((n) => n + 1)}
             />
@@ -1686,6 +1831,9 @@ function LedgerApp() {
           expenseCategories={activeExpenseCats}
           incomeCategories={activeIncomeCats}
           noteTemplates={noteTemplates}
+          availableTags={availableTags}
+          customSubCategories={activeSettings.customSubCategories}
+          accounts={accounts}
           defaultLedger={activeSettings.ledgers[0]}
           onClose={() => {
             setSheetOpen(false);
@@ -1706,6 +1854,15 @@ function LedgerApp() {
           accounts={accounts}
           transactions={transactions}
           onChangeAccounts={setAccounts}
+          onToast={showToast}
+        />
+
+        <SavingsGoalsModal
+          open={goalsOpen}
+          onClose={() => setGoalsOpen(false)}
+          goals={savingsGoals}
+          hideAmounts={activeSettings.hideAmounts}
+          onChangeGoals={setSavingsGoals}
           onToast={showToast}
         />
 

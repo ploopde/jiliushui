@@ -106,3 +106,43 @@ export function getNoteTemplates(settings?: Partial<HouseholdSettings>): string[
     : [];
   return custom.length > 0 ? custom : DEFAULT_NOTE_TEMPLATES;
 }
+
+export const DEFAULT_TAGS = [
+  '春节',
+  '父母体检',
+  '五一出行',
+  '招待客人',
+  '孩子学习',
+  '单位报销',
+];
+
+export const DEFAULT_SUB_CATEGORIES: Record<string, string[]> = {
+  买菜做饭: ['蔬菜水果', '肉蛋水产', '米面粮油', '调味干货'],
+  餐饮外卖: ['早餐', '午餐', '晚餐', '聚餐请客', '奶茶咖啡'],
+  坐车交通: ['地铁公交', '打车网约', '高铁机票', '加油停车'],
+  医疗健康: ['挂号门诊', '药店买药', '体检', '牙科眼科'],
+  水电网气: ['水费', '电费', '燃气费', '话费宽带', '物业费'],
+  孩子教育: ['学费托管', '课外兴趣', '书籍文具'],
+  咨询讲课收入: ['高校讲课', '评审咨询', '稿费课酬', '专题讲座'],
+};
+
+export function getAvailableTags(settings?: Partial<HouseholdSettings>): string[] {
+  const custom = Array.isArray(settings?.customTags)
+    ? settings.customTags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)
+    : [];
+  const merged = [...custom];
+  for (const t of DEFAULT_TAGS) {
+    if (!merged.includes(t)) merged.push(t);
+  }
+  return merged.slice(0, 24);
+}
+
+export function getSubCategoriesFor(category: string, settings?: Partial<HouseholdSettings>): string[] {
+  const base = DEFAULT_SUB_CATEGORIES[category] || [];
+  const custom = settings?.customSubCategories?.[category] || [];
+  const merged = [...base];
+  for (const c of custom) {
+    if (c && !merged.includes(c)) merged.push(c);
+  }
+  return merged;
+}

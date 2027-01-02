@@ -299,6 +299,29 @@ public class AutoCapturePlugin extends Plugin {
         call.resolve(ret);
     }
 
+    @PluginMethod
+    public void updateWidgetData(PluginCall call) {
+        String monthLabel = call.getString("monthLabel", "本月收支");
+        Double expense = call.getDouble("expense", 0.0);
+        Double budget = call.getDouble("budget", 0.0);
+        Double net = call.getDouble("net", 0.0);
+        LedgerWidgetProvider.saveAndRefresh(
+                getContext(),
+                monthLabel,
+                expense == null ? 0.0 : expense,
+                budget == null ? 0.0 : budget,
+                net == null ? 0.0 : net
+        );
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setNotifyQuickJump(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        CaptureStore.setNotifyQuickJump(getContext(), enabled);
+        call.resolve();
+    }
+
     private Bitmap decodeScaledBitmap(byte[] bytes, int maxDimension) {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;

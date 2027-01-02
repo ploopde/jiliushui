@@ -1,6 +1,7 @@
-export type EntryType = 'income' | 'expense';
+export type EntryType = 'income' | 'expense' | 'transfer';
 export type LedgerScope = 'public' | 'private';
 export type FamilyType = 'couple' | 'family_kids' | 'extended' | 'general';
+export type AppLockMode = 'off' | 'pin' | 'biometric';
 export type EntrySource =
   | 'manual'
   | 'wechat'
@@ -36,6 +37,15 @@ export interface HouseholdSettings {
   customIncomeCategories?: string[];
   hiddenCategories?: string[];
   noteTemplates?: string[];
+  // v1.8.0 additions
+  categoryBudgets?: Record<string, number>;
+  customTags?: string[];
+  customSubCategories?: Record<string, string[]>;
+  hidePrivateLedger?: boolean; // 小金库隐藏：仅看家庭共同账目
+  appLockMode?: AppLockMode; // 默认 'off'（直接可用，照顾长辈免记密码）
+  appLockPinHash?: string;
+  appLockHint?: string;
+  notifyQuickJump?: boolean; // 抓到账单后弹一条通知提醒快速打开核对
 }
 
 export interface TransactionRecord {
@@ -53,6 +63,11 @@ export interface TransactionRecord {
   note: string;
   reimburseStatus?: ReimburseStatus;
   reimbursedAmount?: number;
+  // v1.8.0 additions
+  fromAccountId?: string;
+  toAccountId?: string;
+  subCategory?: string;
+  tags?: string[];
 }
 
 export interface PendingItemRecord {
@@ -87,6 +102,7 @@ export interface RecurringBillRecord {
   note: string;
   lastPostedMonth: string; // "" or YYYY-MM
   active: boolean;
+  autoPost?: boolean;
 }
 
 export interface PeriodSummaryRecord {

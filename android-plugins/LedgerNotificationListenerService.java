@@ -1,10 +1,19 @@
 package com.jialiushui.app;
 
+import android.Manifest;
 import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Parcelable;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
+import androidx.core.content.ContextCompat;
 import java.util.Locale;
 
 public class LedgerNotificationListenerService extends NotificationListenerService {
@@ -180,7 +189,7 @@ public class LedgerNotificationListenerService extends NotificationListenerServi
             return;
         }
 
-        CaptureStore.append(
+        boolean added = CaptureStore.append(
                 getApplicationContext(),
                 pkg,
                 label,
@@ -189,5 +198,52 @@ public class LedgerNotificationListenerService extends NotificationListenerServi
                 combined,
                 sbn.getPostTime()
         );
+        if (added && CaptureStore.isNotifyQuickJumpEnabled(getApplicationContext())) {
+            postQuickJumpNotification(getApplicationContext(), label);
+        }
+    }
+
+    private void postQuickJumpNotification(Context ctx, String sourceLabel) {
+        try {
+            if (Build.VERSION.SDK_INT >= 33
+                    && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                return;
+            }
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            String channelId = "jialiushui_capture_jump";
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel ch = new NotificationChannel(
+                        channelId,
+                        "抓账快捷核对提醒",
+                        NotificationManager.IMPORTANCE_DEFAULT
+                );
+                ch.setDescription("捕获到新账单后提醒点击快速核对，不含任何余额信息");
+                ch.setShowBadge(false);
+                nm.createNotificationChannel(ch);
+            }
+            Intent openIntent = new Intent(ctx, MainActivity.class);
+            openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            openIntent.putExtra("shortcut", "pending");
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                flags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+            PendingIntent pi = PendingIntent.getActivity(ctx, 2027, openIntent, flags);
+
+            int pendingCount = CaptureStore.readAll(ctx).length();
+            Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? new Notification.Builder(ctx, channelId)
+                    : new Notification.Builder(ctx);
+            builder.setSmallIcon(ctx.getApplicationInfo().icon)
+                    .setContentTitle("家流水已捕获 " + sourceLabel)
+                    .setContentText("当前共有 " + pendingCount + " 笔待核对，点击立即打开确认")
+                    .setContentIntent(pi)
+                    .setAutoCancel(true);
+            nm.notify(2027, builder.build());
+        } catch (Exception ignored) {
+            // Silently ignore if OEM blocks self-notifications
+        }
     }
 }

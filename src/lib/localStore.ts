@@ -132,7 +132,12 @@ export function loadLocalDb(): LocalDatabase {
       item: T
     ): T => {
       const safeCategory =
-        (item.category || '').trim() || (item.type === 'income' ? '其他收入' : '其他支出');
+        (item.category || '').trim() ||
+        (item.type === 'transfer'
+          ? '内部转账'
+          : item.type === 'income'
+          ? '其他收入'
+          : '其他支出');
       const fixedDate = repairCrossYearDate(item.date, item.source, refToday);
       const mergedNote = mergeLegacyTitleIntoNote(item.title, safeCategory, item.note);
 

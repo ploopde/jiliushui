@@ -83,6 +83,13 @@ if (fs.existsSync(manifestPath)) {
     );
   }
 
+  if (!manifest.includes('android.permission.POST_NOTIFICATIONS')) {
+    manifest = manifest.replace(
+      '</manifest>',
+      `    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n</manifest>`
+    );
+  }
+
   if (!manifest.includes('LedgerNotificationListenerService')) {
     const components = `
         <service
@@ -105,6 +112,23 @@ if (fs.existsSync(manifestPath)) {
         </receiver>
     </application>`;
     manifest = manifest.replace('</application>', components);
+  }
+
+  if (!manifest.includes('LedgerWidgetProvider')) {
+    const widgetReceiver = `
+        <receiver
+            android:name=".LedgerWidgetProvider"
+            android:label="@string/widget_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/ledger_widget_info" />
+        </receiver>
+    </application>`;
+    manifest = manifest.replace('</application>', widgetReceiver);
   }
 
   if (!manifest.includes('android.app.shortcuts')) {
@@ -254,4 +278,167 @@ if (fs.existsSync(path.join(root, 'android/app/src/main/res'))) {
 `;
   fs.writeFileSync(path.join(xmlDir, 'shortcuts.xml'), shortcutsXml, 'utf-8');
   console.log('Installed Android desktop shortcuts.xml');
+
+  // 7. Install Android home screen summary widget (支出/预算/结余 + 记一笔 / 语音记账)
+  const layoutDir = path.join(root, 'android/app/src/main/res/layout');
+  const drawableDir = path.join(root, 'android/app/src/main/res/drawable');
+  fs.mkdirSync(layoutDir, { recursive: true });
+  fs.mkdirSync(drawableDir, { recursive: true });
+
+  fs.writeFileSync(
+    path.join(shortcutValuesDir, 'widget_strings.xml'),
+    `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_label">家流水本月收支</string>
+    <string name="widget_default_title">家流水 · 本月收支</string>
+    <string name="widget_default_expense">¥0</string>
+    <string name="widget_default_budget">未设月预算</string>
+    <string name="widget_default_net">结余 ¥0</string>
+    <string name="widget_btn_add">+ 记一笔</string>
+    <string name="widget_btn_voice">语音记账</string>
+</resources>
+`,
+    'utf-8'
+  );
+
+  fs.writeFileSync(
+    path.join(drawableDir, 'widget_bg.xml'),
+    `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:startColor="#1C6B50" android:endColor="#124A37" android:angle="315" />
+    <corners android:radius="18dp" />
+</shape>
+`,
+    'utf-8'
+  );
+
+  fs.writeFileSync(
+    path.join(drawableDir, 'widget_btn_bg.xml'),
+    `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#FFFFFF" />
+    <corners android:radius="10dp" />
+</shape>
+`,
+    'utf-8'
+  );
+
+  fs.writeFileSync(
+    path.join(drawableDir, 'widget_btn_ghost_bg.xml'),
+    `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#33FFFFFF" />
+    <corners android:radius="10dp" />
+</shape>
+`,
+    'utf-8'
+  );
+
+  fs.writeFileSync(
+    path.join(layoutDir, 'widget_ledger.xml'),
+    `<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:orientation="vertical"
+    android:padding="14dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <TextView
+            android:id="@+id/widget_month_label"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/widget_default_title"
+            android:textColor="#D9FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+        <TextView
+            android:id="@+id/widget_budget_value"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/widget_default_budget"
+            android:textColor="#E6FEF3C7"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <TextView
+            android:id="@+id/widget_expense_value"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/widget_default_expense"
+            android:textColor="#FFFFFF"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+        <TextView
+            android:id="@+id/widget_net_value"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/widget_default_net"
+            android:textColor="#D1FAE5"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+        <TextView
+            android:id="@+id/widget_btn_add"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_btn_bg"
+            android:gravity="center"
+            android:text="@string/widget_btn_add"
+            android:textColor="#14533E"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+        <TextView
+            android:id="@+id/widget_btn_voice"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_btn_ghost_bg"
+            android:gravity="center"
+            android:text="@string/widget_btn_voice"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</LinearLayout>
+`,
+    'utf-8'
+  );
+
+  fs.writeFileSync(
+    path.join(xmlDir, 'ledger_widget_info.xml'),
+    `<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="250dp"
+    android:minHeight="110dp"
+    android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/widget_ledger"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen" />
+`,
+    'utf-8'
+  );
+  console.log('Installed Android home screen LedgerWidgetProvider resources');
 }

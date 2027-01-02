@@ -10,6 +10,7 @@ import { AAGroup, loadAAGroups, saveAAGroups } from './aaSettlement';
 import { AccountRecord, loadAccounts, saveAccounts } from './accounts';
 import { AutoCapturePrefs, loadAutoCapturePrefs, saveAutoCapturePrefs } from './autoCaptureBridge';
 import { CounterpartyRule, loadCounterpartyRules, saveCounterpartyRules } from './counterpartyMemory';
+import { loadSavingsGoals, saveSavingsGoals, SavingsGoal } from './savingsGoals';
 
 const LAST_BACKUP_KEY = 'jialiushui_last_backup_at';
 const REMIND_DISMISS_KEY = 'jialiushui_backup_remind_dismiss_until';
@@ -27,6 +28,7 @@ export interface FullBackupPayload {
   aaGroups: AAGroup[];
   accounts: AccountRecord[];
   counterpartyRules: CounterpartyRule[];
+  savingsGoals?: SavingsGoal[];
   autoCapturePrefs?: AutoCapturePrefs;
 }
 
@@ -85,6 +87,7 @@ export function buildFullBackupPayload(data: {
     aaGroups: loadAAGroups(),
     accounts: loadAccounts(),
     counterpartyRules: loadCounterpartyRules(),
+    savingsGoals: loadSavingsGoals(),
     autoCapturePrefs: loadAutoCapturePrefs(),
   };
 }
@@ -217,6 +220,7 @@ export async function parseBackupFileText(
     aaGroups: Array.isArray(payload.aaGroups) ? payload.aaGroups : [],
     accounts: Array.isArray(payload.accounts) ? payload.accounts : [],
     counterpartyRules: Array.isArray(payload.counterpartyRules) ? payload.counterpartyRules : [],
+    savingsGoals: Array.isArray(payload.savingsGoals) ? payload.savingsGoals : [],
     autoCapturePrefs: payload.autoCapturePrefs,
   };
 }
@@ -226,6 +230,7 @@ export function restoreAuxBackupStores(payload: FullBackupPayload, mode: 'replac
     saveAAGroups(payload.aaGroups || []);
     saveAccounts(payload.accounts || []);
     saveCounterpartyRules(payload.counterpartyRules || []);
+    saveSavingsGoals(payload.savingsGoals || []);
     if (payload.autoCapturePrefs) saveAutoCapturePrefs(payload.autoCapturePrefs);
     return;
   }
@@ -240,6 +245,7 @@ export function restoreAuxBackupStores(payload: FullBackupPayload, mode: 'replac
   saveAAGroups(mergeById(loadAAGroups(), payload.aaGroups || []));
   saveAccounts(mergeById(loadAccounts(), payload.accounts || []));
   saveCounterpartyRules(mergeById(loadCounterpartyRules(), payload.counterpartyRules || []));
+  saveSavingsGoals(mergeById(loadSavingsGoals(), payload.savingsGoals || []));
 }
 
 export function getLastBackupAt(): string {

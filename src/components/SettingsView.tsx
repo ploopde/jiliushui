@@ -1,19 +1,24 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  BellRing,
   Brain,
   Download,
+  Fingerprint,
   Lock,
   LogOut,
   Plus,
   Repeat,
   RotateCcw,
+  ShieldCheck,
   Tag,
+  Target,
   Trash2,
   Upload,
   Wallet,
   X,
 } from 'lucide-react';
 import {
+  AppLockMode,
   EntryType,
   FamilyType,
   HouseholdSettings,
@@ -46,6 +51,14 @@ import {
   loadCounterpartyRules,
   saveCounterpartyRules,
 } from '../lib/counterpartyMemory';
+import {
+  clearBiometricRegistration,
+  hashAppPin,
+  hasRegisteredBiometric,
+  isPlatformBiometricSupported,
+  registerBiometricUnlock,
+} from '../lib/appLock';
+import { setAndroidNotifyQuickJump } from '../lib/autoCaptureBridge';
 import { APP_BUILD_DATE, APP_VERSION, VERSION_HISTORY } from '../version';
 import { HuaweiInstallCard } from './HuaweiInstallGuide';
 import { PhoneKeepAliveGuide } from './PhoneKeepAliveGuide';
@@ -70,12 +83,15 @@ interface SettingsViewProps {
     scope: 'public' | 'private';
     ledger: string;
     note: string;
+    autoPost?: boolean;
   }) => Promise<void>;
   onDeleteRecurring: (id: string) => Promise<void>;
   onPostRecurring: (bill: RecurringBillRecord) => Promise<void>;
   onSeedDemo: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onOpenAccounts?: () => void;
+  onOpenGoals?: () => void;
+  savingsGoalsCount?: number;
   onRestoreFullBackup?: (payload: FullBackupPayload, mode: 'replace' | 'merge') => Promise<void>;
   onBackupCompleted?: () => void;
 }
@@ -96,6 +112,8 @@ export function SettingsView({
   onSeedDemo,
   onSignOut,
   onOpenAccounts,
+  onOpenGoals,
+  savingsGoalsCount = 0,
   onRestoreFullBackup,
   onBackupCompleted,
 }: SettingsViewProps) {
@@ -127,6 +145,21 @@ export function SettingsView({
   const [ruleType, setRuleType] = useState<EntryType>('income');
   const [ruleCat, setRuleCat] = useState('咨询讲课收入');
 
+  // App lock & privacy state (defaults to 'off' for elder-friendly zero-friction entry)
+  const [lockDraftMode, setLockDraftMode] = useState<AppLockMode>(settings.appLockMode || 'off');
+  const [lockPin, setLockPin] = useState('');
+  const [lockPinConfirm, setLockPinConfirm] = useState('');
+  const [lockHint, setLockHint] = useState(settings.appLockHint || '');
+  const [bioSupported, setBioSupported] = useState(false);
+  const [bioRegistered, setBioRegistered] = useState(() => hasRegisteredBiometric());
+  React.useEffect(() => {
+    isPlatformBiometricSupported().then(setBioSupported);
+  }, []);
+
+  // Category budgets draft
+  const [budgetCat, setBudgetCat] = useState<string>('餐饮外卖');
+  const [budgetVal, setBudgetVal] = useState('');
+
   // Recurring form
   const [showAddBill, setShowAddBill] = useState(false);
   const [billType, setBillType] = useState<EntryType>('expense');
@@ -135,6 +168,7 @@ export function SettingsView({
   const [billCat, setBillCat] = useState<string>('住房房贷');
   const [billDay, setBillDay] = useState('20');
   const [billNote, setBillNote] = useState('');
+  const [billAutoPost, setBillAutoPost] = useState(true);
 
   const curMonth = currentMonthKey();
   const activeExpCats = useMemo(() => getActiveExpenseCategories(settings), [settings]);
@@ -211,12 +245,100 @@ export function SettingsView({
       scope: 'public',
       ledger: settings.ledgers[0] || '日常家庭账',
       note: billNote.trim().slice(0, 300),
+      autoPost: billAutoPost,
     });
     setBillTitle('');
     setBillAmount('');
     setBillNote('');
+    setBillAutoPost(true);
     setShowAddBill(false);
     flash('已添加周期固定账单');
+  };
+
+  const handleSaveAppLock = async (nextMode: AppLockMode) => {
+    setLockDraftMode(nextMode);
+    if (nextMode === 'off') {
+      clearBiometricRegistration();
+      setBioRegistered(false);
+      setLockPin('');
+      setLockPinConfirm('');
+      await onUpdateSettings({
+        appLockMode: 'off',
+        appLockPinHash: '',
+        appLockHint: '',
+      });
+      flash('已设为直接进入（免密码，方便长辈使用）');
+      return;
+    }
+    const cleanPin = lockPin.trim();
+    const hasExistingPin = Boolean(settings.appLockPinHash);
+    if (cleanPin.length > 0) {
+      if (!/^\d{4}$/.test(cleanPin)) {
+        flash('请设置 4 位纯数字密码');
+        return;
+      }
+      if (cleanPin !== lockPinConfirm.trim()) {
+        flash('两次输入的 4 位数字密码不一致');
+        return;
+      }
+    } else if (!hasExistingPin) {
+      flash('请先输入并确认 4 位数字密码作为备用解锁');
+      return;
+    }
+
+    const pinHash = cleanPin ? await hashAppPin(cleanPin) : settings.appLockPinHash || '';
+    if (nextMode === 'biometric') {
+      if (!hasRegisteredBiometric() && bioSupported) {
+        const ok = await registerBiometricUnlock();
+        setBioRegistered(ok);
+        if (!ok) {
+          flash('未能开启指纹/面容，已保留数字密码锁（可稍后再试）');
+          await onUpdateSettings({
+            appLockMode: 'pin',
+            appLockPinHash: pinHash,
+            appLockHint: lockHint.trim().slice(0, 30),
+          });
+          setLockDraftMode('pin');
+          setLockPin('');
+          setLockPinConfirm('');
+          return;
+        }
+      }
+    }
+    await onUpdateSettings({
+      appLockMode: nextMode,
+      appLockPinHash: pinHash,
+      appLockHint: lockHint.trim().slice(0, 30),
+    });
+    setLockPin('');
+    setLockPinConfirm('');
+    flash(nextMode === 'biometric' ? '已开启指纹 + 密码备用锁' : '已开启 4 位数字密码锁');
+  };
+
+  const handleSaveCategoryBudget = async () => {
+    const num = Number(budgetVal);
+    if (!Number.isFinite(num) || num <= 0) {
+      flash('请输入大于 0 的月度预算金额');
+      return;
+    }
+    const next = { ...(settings.categoryBudgets || {}), [budgetCat]: Math.round(num) };
+    await onUpdateSettings({ categoryBudgets: next });
+    setBudgetVal('');
+    flash(`已设置「${budgetCat}」月预算 ¥${Math.round(num)}`);
+  };
+
+  const handleRemoveCategoryBudget = async (cat: string) => {
+    const next = { ...(settings.categoryBudgets || {}) };
+    delete next[cat];
+    await onUpdateSettings({ categoryBudgets: next });
+    flash(`已移除「${cat}」分项预算`);
+  };
+
+  const handleToggleNotifyJump = async () => {
+    const next = !settings.notifyQuickJump;
+    await onUpdateSettings({ notifyQuickJump: next });
+    await setAndroidNotifyQuickJump(next);
+    flash(next ? '已开启抓账后弹出快捷核对通知' : '已关闭抓账通知提醒（静默记账）');
   };
 
   const handleExportFullBackup = async () => {
@@ -641,6 +763,15 @@ export function SettingsView({
                 保存固定项
               </button>
             </div>
+            <label className="inline-flex items-center gap-2 text-xs text-[#33483F] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={billAutoPost}
+                onChange={(e) => setBillAutoPost(e.target.checked)}
+                className="h-4 w-4 rounded accent-[#15805D]"
+              />
+              <span>到日自动入账（每月打开软件时自动记入一次，无需手动点）</span>
+            </label>
           </form>
         )}
 
@@ -653,7 +784,14 @@ export function SettingsView({
               return (
                 <div key={b.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-[#17201C]">{b.title}</p>
+                    <p className="text-sm font-medium text-[#17201C]">
+                      {b.title}
+                      {b.autoPost ? (
+                        <span className="ml-1.5 text-[10.5px] font-semibold text-[#146546] bg-[#E7F4EE] px-1.5 py-0.5 rounded">
+                          自动入账
+                        </span>
+                      ) : null}
+                    </p>
                     <p className="text-xs text-[#5D6963] mt-0.5 tabular-nums">
                       每月{b.dayOfMonth}日 · {b.category} · {b.type === 'income' ? '+' : '-'}
                       {formatMoney(b.amount, settings.hideAmounts)}
@@ -727,6 +865,45 @@ export function SettingsView({
               {settings.hideAmounts ? '已隐藏' : '隐藏'}
             </button>
           </div>
+
+          <div className="py-3 flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-medium text-[#17201C]">默认隐藏“个人自用”小金库</p>
+              <p className="text-xs text-[#5D6963]">开启后首页/流水/统计仅展示“家庭共同”账目，各自保留隐私</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ hidePrivateLedger: !settings.hidePrivateLedger })}
+              className={`min-h-[36px] px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                settings.hidePrivateLedger
+                  ? 'bg-[#1F6E54] text-white'
+                  : 'bg-[#F1F3EF] text-[#3E4944]'
+              }`}
+            >
+              {settings.hidePrivateLedger ? '已隐藏' : '显示中'}
+            </button>
+          </div>
+
+          <div className="py-3 flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-medium text-[#17201C] flex items-center gap-1.5">
+                <BellRing className="w-3.5 h-3.5 text-[#15805D]" />
+                抓到账单后弹通知快捷核对
+              </p>
+              <p className="text-xs text-[#5D6963]">安卓端支付完成后弹一条轻提醒，点通知直达核对（免开无障碍）</p>
+            </div>
+            <button
+              type="button"
+              onClick={handleToggleNotifyJump}
+              className={`min-h-[36px] px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                settings.notifyQuickJump
+                  ? 'bg-[#1F6E54] text-white'
+                  : 'bg-[#F1F3EF] text-[#3E4944]'
+              }`}
+            >
+              {settings.notifyQuickJump ? '已开启' : '已关闭'}
+            </button>
+          </div>
         </div>
 
         <div className="pt-2 flex flex-wrap gap-2.5">
@@ -749,6 +926,179 @@ export function SettingsView({
             </button>
           )}
         </div>
+      </section>
+
+      {/* Optional App Lock (Elder-friendly default OFF) */}
+      <section className="card-elevated rounded-2xl p-5 space-y-3.5">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-[#16211C] flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-[#15805D]" />
+              打开软件密码锁（自愿选择）
+            </h2>
+            <p className="text-xs text-[#5D6963] mt-0.5 leading-relaxed">
+              默认免密码直接进入，防止长辈忘记密码带来麻烦；如想保护小金库，也可随时开启数字密码或指纹解锁。
+            </p>
+          </div>
+          <span className="text-[11px] font-semibold text-[#146546] whitespace-nowrap">
+            当前：{settings.appLockMode === 'biometric' ? '指纹+密码' : settings.appLockMode === 'pin' ? '数字密码' : '免密码'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {(
+            [
+              {
+                val: 'off' as AppLockMode,
+                title: '直接进入（免密码）',
+                desc: '推荐 50+ 长辈，打开即用不记密码',
+              },
+              {
+                val: 'pin' as AppLockMode,
+                title: '仅数字密码锁',
+                desc: '打开时输入 4 位数字密码',
+              },
+              {
+                val: 'biometric' as AppLockMode,
+                title: '指纹 + 密码备用',
+                desc: '优先指纹/面容，也可输密码',
+              },
+            ] as const
+          ).map((opt) => {
+            const active = lockDraftMode === opt.val;
+            return (
+              <button
+                key={opt.val}
+                type="button"
+                onClick={() => {
+                  setLockDraftMode(opt.val);
+                  if (opt.val === 'off') handleSaveAppLock('off');
+                }}
+                className={`text-left p-3 rounded-xl border transition-colors cursor-pointer ${
+                  active ? 'bg-[#EAF3EF] border-[#1F6E54]' : 'bg-white border-[#E4E8E2] hover:bg-[#F7F8F6]'
+                }`}
+              >
+                <p className={`text-xs font-bold flex items-center gap-1 ${active ? 'text-[#14533E]' : 'text-[#17201C]'}`}>
+                  {opt.val === 'biometric' ? <Fingerprint className="w-3.5 h-3.5" /> : null}
+                  {opt.title}
+                </p>
+                <p className="text-[11px] text-[#5D6963] mt-0.5 leading-snug">{opt.desc}</p>
+              </button>
+            );
+          })}
+        </div>
+
+        {lockDraftMode !== 'off' && (
+          <div className="rounded-xl bg-[#F5F9F6] border border-[#CFE0D6] p-3.5 space-y-2.5">
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={4}
+                value={lockPin}
+                onChange={(e) => setLockPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                placeholder={settings.appLockPinHash ? '新 4 位密码（留空不改）' : '设置 4 位数字密码'}
+                className="min-h-[38px] px-3 rounded-lg border border-[#C3D8CD] bg-white text-xs tabular-nums outline-none"
+              />
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={4}
+                value={lockPinConfirm}
+                onChange={(e) => setLockPinConfirm(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                placeholder="再次确认 4 位密码"
+                className="min-h-[38px] px-3 rounded-lg border border-[#C3D8CD] bg-white text-xs tabular-nums outline-none"
+              />
+            </div>
+            <input
+              type="text"
+              maxLength={30}
+              value={lockHint}
+              onChange={(e) => setLockHint(e.target.value)}
+              placeholder="可选：密码提示（如：家门牌号 / 结婚月份，防遗忘）"
+              className="w-full min-h-[38px] px-3 rounded-lg border border-[#C3D8CD] bg-white text-xs outline-none"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] text-[#52665D]">
+                {lockDraftMode === 'biometric'
+                  ? bioRegistered
+                    ? '本机已登记指纹/面容快捷解锁'
+                    : bioSupported
+                      ? '点击保存后会弹出系统指纹/面容登记'
+                      : '当前环境不支持指纹，将自动使用 4 位密码'
+                  : '忘记密码时可看提示，或安全关闭应用锁且保留全部账目'}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleSaveAppLock(lockDraftMode)}
+                className="min-h-[36px] px-4 rounded-lg bg-[#15805D] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                保存锁定设置
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Category Budgets */}
+      <section className="card-elevated rounded-2xl p-5 space-y-3">
+        <div>
+          <h2 className="text-base font-semibold text-[#16211C] flex items-center gap-1.5">
+            <Target className="w-4 h-4 text-[#15805D]" />
+            分项支出预算提醒
+          </h2>
+          <p className="text-xs text-[#5D6963] mt-0.5">给餐饮、买菜、交通等单独设月预算，用到 85% 自动在首页轻提醒</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <select
+            value={budgetCat}
+            onChange={(e) => setBudgetCat(e.target.value)}
+            className="min-h-[38px] px-2.5 rounded-lg border border-[#D5DBD2] bg-white text-xs"
+          >
+            {activeExpCats.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <input
+            type="number"
+            min="1"
+            step="100"
+            value={budgetVal}
+            onChange={(e) => setBudgetVal(e.target.value)}
+            placeholder="每月预算金额（元）"
+            className="flex-1 min-w-[120px] min-h-[38px] px-3 rounded-lg border border-[#D5DBD2] text-xs tabular-nums outline-none"
+          />
+          <button
+            type="button"
+            onClick={handleSaveCategoryBudget}
+            className="min-h-[38px] px-4 rounded-lg bg-[#EAF3EF] text-[#146546] text-xs font-semibold cursor-pointer whitespace-nowrap"
+          >
+            添加/更新
+          </button>
+        </div>
+        {Object.keys(settings.categoryBudgets || {}).length > 0 && (
+          <div className="divide-y divide-[#EFF2ED] border-t border-[#EFF2ED]">
+            {Object.entries(settings.categoryBudgets || {}).map(([cat, limit]) => (
+              <div key={cat} className="py-2 flex items-center justify-between text-xs">
+                <span className="font-medium text-[#1A2B23]">{cat}</span>
+                <div className="flex items-center gap-2">
+                  <span className="tabular-nums font-semibold text-[#146546]">
+                    每月 ¥{formatMoney(Number(limit), settings.hideAmounts)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveCategoryBudget(cat)}
+                    className="p-1 text-[#667870] hover:text-[#B42318] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* One-tap Full Backup & Restore (Offline + optional AES-GCM password) */}
@@ -867,25 +1217,49 @@ export function SettingsView({
         )}
       </section>
 
-      {/* Accounts Snapshot Shortcut */}
-      {onOpenAccounts && (
-        <section className="card-elevated rounded-2xl p-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[#E7F1FE] text-[#1D4ED8] flex items-center justify-center shrink-0">
-              <Wallet className="w-5 h-5" />
+      {/* Accounts Snapshot & Savings Goals Shortcuts */}
+      {(onOpenAccounts || onOpenGoals) && (
+        <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {onOpenAccounts && (
+            <div className="card-elevated rounded-2xl p-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-[#E7F1FE] text-[#1D4ED8] flex items-center justify-center shrink-0">
+                  <Wallet className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-bold text-[#16211C]">家庭账户净资产</h2>
+                  <p className="text-xs text-[#5D6963] truncate">银行卡/微信/支付宝/信用卡</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenAccounts}
+                className="min-h-[34px] px-3 rounded-xl bg-[#1D4ED8] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+              >
+                管理
+              </button>
             </div>
-            <div className="min-w-0">
-              <h2 className="text-sm font-bold text-[#16211C]">家庭账户与余额快照</h2>
-              <p className="text-xs text-[#5D6963] truncate">银行卡、微信零钱、支付宝、信用卡净资产跟踪</p>
+          )}
+          {onOpenGoals && (
+            <div className="card-elevated rounded-2xl p-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-[#EAF5EE] text-[#146546] flex items-center justify-center shrink-0">
+                  <Target className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-bold text-[#16211C]">存钱目标（{savingsGoalsCount}）</h2>
+                  <p className="text-xs text-[#5D6963] truncate">应急金/旅游/年度储蓄进度</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenGoals}
+                className="min-h-[34px] px-3 rounded-xl bg-[#15805D] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+              >
+                管理
+              </button>
             </div>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenAccounts}
-            className="min-h-[36px] px-3.5 rounded-xl bg-[#1D4ED8] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
-          >
-            打开管理
-          </button>
+          )}
         </section>
       )}
 

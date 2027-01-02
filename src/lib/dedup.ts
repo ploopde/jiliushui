@@ -1,7 +1,7 @@
-import { EntrySource, PendingItemRecord, TransactionRecord } from '../types';
+import { EntrySource, EntryType, PendingItemRecord, TransactionRecord } from '../types';
 
 export interface DedupCandidate {
-  type: 'income' | 'expense';
+  type: EntryType;
   amount: number;
   category: string;
   title: string;
@@ -15,7 +15,7 @@ export interface DedupCandidate {
 const AUTO_SOURCES = new Set<string>(['sms', 'bank', 'wechat', 'alipay', 'receipt']);
 
 const GENERIC_TITLE_RE =
-  /^(其他支出|其他收入|咨询讲课收入|经营副业|投资理财|补贴报销|人情礼金|租金收入|旅游出行|坐车交通|餐饮外卖|买菜做饭|人情往来|日用百货|服饰美妆|医疗健康|孩子教育|母婴育儿|水电网气|装修家居|住房房贷|买房大额|待核实账单|银行动账|银行通知|短信通知|微信支付|支付宝|工资薪金|消费|支出|收入|转账|入账|付款|收款|(?:工商银行|建设银行|农业银行|中国银行|招商银行|交通银行|邮储银行|邮政储蓄|兴业银行|浦发银行|民生银行|光大银行|中信银行|平安银行|华夏银行|广发银行|工行|建行|农行|中行|招行|交行|邮储)(?:其他支出|其他收入|工资薪金|转账|收入|支出|消费|动账)?)$/;
+  /^(其他支出|其他收入|内部转账|咨询讲课收入|经营副业|投资理财|补贴报销|人情礼金|租金收入|旅游出行|坐车交通|餐饮外卖|买菜做饭|人情往来|日用百货|服饰美妆|医疗健康|孩子教育|母婴育儿|水电网气|装修家居|住房房贷|买房大额|待核实账单|银行动账|银行通知|短信通知|微信支付|支付宝|工资薪金|消费|支出|收入|转账|入账|付款|收款|(?:工商银行|建设银行|农业银行|中国银行|招商银行|交通银行|邮储银行|邮政储蓄|兴业银行|浦发银行|民生银行|光大银行|中信银行|平安银行|华夏银行|广发银行|工行|建行|农行|中行|招行|交行|邮储)(?:其他支出|其他收入|工资薪金|转账|收入|支出|消费|动账)?)$/;
 
 function norm(s: string | undefined): string {
   return (s || '').replace(/\s+/g, '').toLowerCase();
@@ -61,7 +61,7 @@ function isGenericTitle(title: string): boolean {
 
 export function isLikelyDuplicatePair(
   a: {
-    type: 'income' | 'expense';
+    type: EntryType;
     amount: number;
     date: string;
     source: string;
@@ -71,7 +71,7 @@ export function isLikelyDuplicatePair(
     _dedupKey?: string;
   },
   b: {
-    type: 'income' | 'expense';
+    type: EntryType;
     amount: number;
     date: string;
     source: string;

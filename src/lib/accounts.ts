@@ -108,9 +108,23 @@ export function estimateAccountBalance(
 
   for (const t of transactions) {
     if (t.date <= account.snapshotDate) continue;
+
+    if (t.type === 'transfer') {
+      if (t.fromAccountId === account.id) {
+        matchedCount++;
+        delta += account.kind === 'asset' ? -t.amount : t.amount;
+      } else if (t.toAccountId === account.id) {
+        matchedCount++;
+        delta += account.kind === 'asset' ? t.amount : -t.amount;
+      }
+      continue;
+    }
+
     const noteLower = (t.note || '').toLowerCase();
     let matched = false;
-    if (tail && noteLower.includes(tail)) {
+    if (t.fromAccountId === account.id || t.toAccountId === account.id) {
+      matched = true;
+    } else if (tail && noteLower.includes(tail)) {
       matched = true;
     } else if (kw && noteLower.includes(kw)) {
       matched = true;

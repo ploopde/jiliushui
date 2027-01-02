@@ -67,6 +67,8 @@ interface AutoCapturePluginInterface {
   clearQueue(): Promise<void>;
   getPendingShortcut(): Promise<{ action: string }>;
   recognizeTextFromImage(options: { base64: string }): Promise<{ text: string; lines: string[] }>;
+  updateWidgetData(options: { monthLabel: string; expense: number; budget: number; net: number }): Promise<void>;
+  setNotifyQuickJump(options: { enabled: boolean }): Promise<void>;
 }
 
 const NativeAutoCapture = registerPlugin<AutoCapturePluginInterface>('AutoCapture');
@@ -269,5 +271,28 @@ export async function consumePendingShortcut(): Promise<string> {
     return String(res?.action || '').trim();
   } catch {
     return '';
+  }
+}
+
+export async function updateAndroidWidgetData(payload: {
+  monthLabel: string;
+  expense: number;
+  budget: number;
+  net: number;
+}): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    await NativeAutoCapture.updateWidgetData(payload);
+  } catch {
+    // ignore on older APK builds
+  }
+}
+
+export async function setAndroidNotifyQuickJump(enabled: boolean): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    await NativeAutoCapture.setNotifyQuickJump({ enabled });
+  } catch {
+    // ignore on older APK builds
   }
 }

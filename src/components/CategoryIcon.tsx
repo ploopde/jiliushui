@@ -1,5 +1,6 @@
 import {
   ArrowDownLeft,
+  ArrowLeftRight,
   ArrowUpRight,
   Baby,
   BadgeDollarSign,
@@ -58,6 +59,8 @@ const CATEGORY_MAP: Record<string, CategoryStyle> = {
   租金收入: { icon: Banknote, bg: 'bg-[#E9F4EE]', fg: 'text-[#166534]', chart: '#15803D' },
   咨询讲课收入: { icon: Presentation, bg: 'bg-[#EEF2FF]', fg: 'text-[#4338CA]', chart: '#4F46E5' },
   其他收入: { icon: ArrowDownLeft, bg: 'bg-[#E3F3EA]', fg: 'text-[#146546]', chart: '#1B6B50' },
+  // Neutral transfer
+  内部转账: { icon: ArrowLeftRight, bg: 'bg-[#EBF2FE]', fg: 'text-[#1D4ED8]', chart: '#2563EB' },
 };
 
 const CUSTOM_PALETTE: CategoryStyle[] = [

@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import {
   EntrySource,
+  EntryType,
   HouseholdSettings,
   LedgerScope,
   PendingItemRecord,
@@ -33,7 +34,8 @@ import {
   learnCounterpartyFromRecord,
 } from '../lib/counterpartyMemory';
 import { SAMPLE_NOTIFICATIONS, SOURCE_LABELS } from '../constants';
-import { formatMoney, parseCsvBills, timestampToLocalIso, todayIso } from '../lib/format';
+import { formatMoney, timestampToLocalIso, todayIso } from '../lib/format';
+import { decodeBillFileBytes, parseOfficialBillCsv } from '../lib/billFileImport';
 import { parseNotificationsLocally, parseReceiptOrScreenshotText } from '../lib/localParser';
 import { DedupUpgrade, deduplicateDrafts, findDuplicateTransactions } from '../lib/dedup';
 import {
@@ -54,7 +56,7 @@ import {
 import { CategoryIcon } from './CategoryIcon';
 
 interface ParsedDraft {
-  type: 'income' | 'expense';
+  type: EntryType;
   amount: number;
   category: string;
   title: string;
@@ -623,21 +625,27 @@ export function PendingInboxView({
     setParseError('');
     setParseHint('');
     try {
-      const content = await file.text();
-      const parsed = parseCsvBills(
+      const buffer = await file.arrayBuffer();
+      const content = await decodeBillFileBytes(buffer);
+      const result = parseOfficialBillCsv(
         content,
         settings.members[0] || '公账',
         settings.ledgers[0] || '日常家庭账'
       );
-      if (parsed.length === 0) {
-        setParseHint('未在 CSV 中解析到有效收支行，请确认包含日期、金额和事项列。');
+      if (result.rows.length === 0) {
+        setParseHint('未在账单 CSV 中解析到有效收支行。支持微信支付官方账单、支付宝官方账单（含 GBK 编码）及通用 CSV。');
         return;
       }
-      const drafts: ParsedDraft[] = parsed.slice(0, 40).map((p) => ({ ...p, source: 'csv' }));
-      await onAddPendingItems(drafts);
-      setParseHint(`已从账单 CSV 导入 ${drafts.length} 笔待核实记录，请逐条核对。`);
+      const fmtLabel =
+        result.format === 'wechat'
+          ? '微信官方账单'
+          : result.format === 'alipay'
+            ? '支付宝官方账单'
+            : '通用 CSV 账单';
+      const batch = result.rows.slice(0, 80);
+      await routeDrafts(batch, `${fmtLabel}导入${result.skippedCount > 0 ? `（跳过无效/关闭 ${result.skippedCount} 行）` : ''}`);
     } catch {
-      setParseError('读取 CSV 文件失败，请确认文件编码为 UTF-8。');
+      setParseError('读取账单文件失败，请确认文件为微信/支付宝导出的 CSV 账单。');
     }
   };
 
@@ -1236,9 +1244,11 @@ export function PendingInboxView({
               const scope = getField(item, 'scope');
               const note = getField(item, 'note');
               const catOptions =
-                type === 'income'
-                  ? getActiveIncomeCategories(settings)
-                  : getActiveExpenseCategories(settings);
+                type === 'transfer'
+                  ? ['内部转账']
+                  : type === 'income'
+                    ? getActiveIncomeCategories(settings)
+                    : getActiveExpenseCategories(settings);
               const isBusy = busyId === item.id;
 
               return (
@@ -1255,10 +1265,14 @@ export function PendingInboxView({
                     </div>
                     <span
                       className={`text-base font-bold tabular-nums whitespace-nowrap shrink-0 ${
-                        type === 'income' ? 'text-[#1B6B50]' : 'text-[#16211C]'
+                        type === 'transfer'
+                          ? 'text-[#1D4ED8]'
+                          : type === 'income'
+                            ? 'text-[#1B6B50]'
+                            : 'text-[#16211C]'
                       }`}
                     >
-                      {type === 'income' ? '+' : '-'}
+                      {type === 'transfer' ? '⇄ ' : type === 'income' ? '+' : '-'}
                       {formatMoney(Number(amount) || 0, settings.hideAmounts)}
                     </span>
                   </div>
@@ -1273,8 +1287,9 @@ export function PendingInboxView({
                     <select
                       value={type}
                       onChange={(e) => {
-                        const next = e.target.value as 'income' | 'expense';
-                        const nextCat = next === 'income' ? '工资薪金' : '买菜做饭';
+                        const next = e.target.value as EntryType;
+                        const nextCat =
+                          next === 'transfer' ? '内部转账' : next === 'income' ? '工资薪金' : '买菜做饭';
                         setField(item.id, 'type', next);
                         setField(item.id, 'category', nextCat);
                         setField(item.id, 'title', nextCat);
@@ -1283,6 +1298,7 @@ export function PendingInboxView({
                     >
                       <option value="expense">支出</option>
                       <option value="income">收入</option>
+                      <option value="transfer">转账</option>
                     </select>
                     <input
                       type="number"

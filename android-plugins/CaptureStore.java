@@ -20,6 +20,7 @@ public final class CaptureStore {
     private static final String KEY_DEDUP_COUNT = "dedup_count";
     private static final String KEY_LAST_LABEL = "last_captured_label";
     private static final String KEY_LAST_TIME = "last_captured_time";
+    private static final String KEY_NOTIFY_QUICK_JUMP = "notify_quick_jump";
     private static final int MAX_QUEUE = 200;
     private static final int MAX_TEXT_LEN = 1000;
     private static final int MAX_FINGERPRINTS = 120;
@@ -45,6 +46,16 @@ public final class CaptureStore {
     private static final Pattern OTP_RE = Pattern.compile("验证码|动态码|取件码|校验码|动态口令|安全码");
 
     private CaptureStore() {}
+
+    public static synchronized void setNotifyQuickJump(Context context, boolean enabled) {
+        SharedPreferences prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
+        prefs.edit().putBoolean(KEY_NOTIFY_QUICK_JUMP, enabled).apply();
+    }
+
+    public static synchronized boolean isNotifyQuickJumpEnabled(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
+        return prefs.getBoolean(KEY_NOTIFY_QUICK_JUMP, false);
+    }
 
     public static synchronized void setServiceConnected(Context context, boolean connected) {
         SharedPreferences prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);

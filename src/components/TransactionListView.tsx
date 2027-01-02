@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Lock,
   PieChart,
   Plus,
   Repeat,
@@ -85,6 +86,7 @@ export function TransactionListView({
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [memberFilter, setMemberFilter] = useState('all');
   const [ledgerFilter, setLedgerFilter] = useState('all');
+  const [tagFilter, setTagFilter] = useState('all');
   const [reimburseOnly, setReimburseOnly] = useState(false);
   const [postingId, setPostingId] = useState<string | null>(null);
   const [seeding, setSeeding] = useState(false);
@@ -107,6 +109,7 @@ export function TransactionListView({
     let expense = 0;
     const catMap = new Map<string, number>();
     for (const t of monthTransactions) {
+      if (t.type === 'transfer') continue;
       if (t.type === 'income') income += t.amount;
       else {
         expense += t.amount;
@@ -123,6 +126,16 @@ export function TransactionListView({
       }));
     return { income, expense, net: income - expense, topCats };
   }, [monthTransactions]);
+
+  const availableTagsInLedger = useMemo(() => {
+    const s = new Set<string>(settings.customTags || []);
+    for (const t of transactions) {
+      if (Array.isArray(t.tags)) {
+        for (const tg of t.tags) if (tg) s.add(tg);
+      }
+    }
+    return Array.from(s);
+  }, [transactions, settings.customTags]);
 
   const openReimburseItems = useMemo(
     () =>
@@ -146,8 +159,9 @@ export function TransactionListView({
         if (categoryFilter !== 'all' && t.category !== categoryFilter) return false;
         if (memberFilter !== 'all' && t.member !== memberFilter) return false;
         if (ledgerFilter !== 'all' && t.ledger !== ledgerFilter) return false;
+        if (tagFilter !== 'all' && !(t.tags || []).includes(tagFilter)) return false;
         if (q) {
-          const hay = `${t.title} ${t.category} ${t.note} ${t.member} ${t.ledger}`.toLowerCase();
+          const hay = `${t.title} ${t.category} ${t.subCategory || ''} ${(t.tags || []).join(' ')} ${t.note} ${t.member} ${t.ledger}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -162,6 +176,7 @@ export function TransactionListView({
     categoryFilter,
     memberFilter,
     ledgerFilter,
+    tagFilter,
   ]);
 
   const groupedByDate = useMemo(() => {
@@ -170,7 +185,7 @@ export function TransactionListView({
       const existing = map.get(item.date) || { items: [], income: 0, expense: 0 };
       existing.items.push(item);
       if (item.type === 'income') existing.income += item.amount;
-      else existing.expense += item.amount;
+      else if (item.type === 'expense') existing.expense += item.amount;
       map.set(item.date, existing);
     }
     return Array.from(map.entries()).sort((a, b) => (a[0] < b[0] ? 1 : -1));
@@ -187,9 +202,10 @@ export function TransactionListView({
   const availableCategories = useMemo(() => {
     const inc = getActiveIncomeCategories(settings);
     const exp = getActiveExpenseCategories(settings);
+    if (typeFilter === 'transfer') return ['内部转账'];
     if (typeFilter === 'income') return inc;
     if (typeFilter === 'expense') return exp;
-    return Array.from(new Set([...exp, ...inc]));
+    return Array.from(new Set([...exp, ...inc, '内部转账']));
   }, [typeFilter, settings]);
 
   const handlePostRecurring = async (bill: RecurringBillRecord) => {
@@ -446,6 +462,13 @@ export function TransactionListView({
               />
             </div>
 
+            {settings.hidePrivateLedger && (
+              <div className="rounded-xl border border-[#C2D6CB] bg-[#EFF7F3] px-3 py-1.5 text-[11px] font-medium text-[#146546] inline-flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span>已隐藏“个人自用”小金库账目（首页或设置中可切换）</span>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex items-center p-0.5 bg-[#DCE4DC] border border-[#C8D3C9] rounded-xl">
                 {(
@@ -453,6 +476,7 @@ export function TransactionListView({
                     ['all', '全部'],
                     ['expense', '支出'],
                     ['income', '收入'],
+                    ['transfer', '转账'],
                   ] as const
                 ).map(([val, label]) => (
                   <button
@@ -462,7 +486,7 @@ export function TransactionListView({
                       setTypeFilter(val);
                       setCategoryFilter('all');
                     }}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       typeFilter === val
                         ? 'bg-white text-[#16211C] shadow-xs font-semibold'
                         : 'text-[#44524B] hover:text-[#16211C]'
@@ -530,6 +554,22 @@ export function TransactionListView({
                   </option>
                 ))}
               </select>
+
+              {availableTagsInLedger.length > 0 && (
+                <select
+                  value={tagFilter}
+                  onChange={(e) => setTagFilter(e.target.value)}
+                  aria-label="按标签筛选"
+                  className="min-h-[34px] px-2.5 py-1 rounded-xl bg-white border border-[#C3CEC4] text-xs text-[#16211C] outline-none"
+                >
+                  <option value="all">全部标签</option>
+                  {availableTagsInLedger.map((tg) => (
+                    <option key={tg} value={tg}>
+                      #{tg}
+                    </option>
+                  ))}
+                </select>
+              )}
 
               {filtered.length > 0 && (
                 <button
@@ -684,13 +724,22 @@ export function TransactionListView({
                             <div className="flex items-baseline justify-between gap-2">
                               <span className="text-sm font-semibold text-[#16211C] truncate">
                                 {item.title}
+                                {item.subCategory ? (
+                                  <span className="ml-1.5 text-[11px] font-medium text-[#52655C]">
+                                    · {item.subCategory}
+                                  </span>
+                                ) : null}
                               </span>
                               <span
                                 className={`text-sm sm:text-base font-bold tabular-nums whitespace-nowrap shrink-0 ${
-                                  item.type === 'income' ? 'text-[#1B6B50]' : 'text-[#16211C]'
+                                  item.type === 'transfer'
+                                    ? 'text-[#1D4ED8]'
+                                    : item.type === 'income'
+                                      ? 'text-[#1B6B50]'
+                                      : 'text-[#16211C]'
                                 }`}
                               >
-                                {item.type === 'income' ? '+' : '-'}
+                                {item.type === 'transfer' ? '⇄ ' : item.type === 'income' ? '+' : '-'}
                                 {formatMoney(item.amount, settings.hideAmounts)}
                               </span>
                             </div>
@@ -705,7 +754,13 @@ export function TransactionListView({
                                 )}
                                 <span>{item.member}</span>
                                 <span aria-hidden="true">·</span>
-                                <span>{item.scope === 'public' ? '家庭共同' : '个人自用'}</span>
+                                <span>
+                                  {item.type === 'transfer'
+                                    ? '不计收支'
+                                    : item.scope === 'public'
+                                      ? '家庭共同'
+                                      : '个人自用'}
+                                </span>
                                 <span aria-hidden="true">·</span>
                                 <span>{SOURCE_LABELS[item.source] || item.source}</span>
                                 {item.ledger !== settings.ledgers[0] && (
@@ -760,6 +815,24 @@ export function TransactionListView({
                                 </div>
                               );
                             })()}
+
+                            {item.tags && item.tags.length > 0 && (
+                              <div className="mt-1.5 flex flex-wrap gap-1">
+                                {item.tags.map((tg) => (
+                                  <button
+                                    key={tg}
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setTagFilter((cur) => (cur === tg ? 'all' : tg));
+                                    }}
+                                    className="px-1.5 py-0.5 rounded bg-[#EBF3EE] border border-[#C5DDD0] text-[10.5px] font-medium text-[#146546] cursor-pointer"
+                                  >
+                                    #{tg}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
 
                             {item.note && (
                               <p className="mt-1 text-xs text-[#4C5953] line-clamp-2">
