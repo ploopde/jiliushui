@@ -656,7 +656,9 @@ export function SettingsView({
         {
           key: 'security',
           title: '密码锁与隐私',
-          subtitle: `${lockStatusText} · 小金库${settings.hidePrivateLedger ? '已隐藏' : '显示中'}`,
+          subtitle: lockActive
+            ? `已开启密码 · 点此可改回免密或改密码`
+            : `${lockStatusText} · 小金库${settings.hidePrivateLedger ? '已隐藏' : '显示中'}`,
           badge: lockActive ? '已锁保护' : '免密码',
           icon: ShieldCheck,
           iconStyle: lockActive
@@ -1230,16 +1232,31 @@ export function SettingsView({
           <div>
             <h2 className="text-base font-semibold text-[#16211C] flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-[#15805D]" />
-              打开软件密码锁（自愿选择）
+              打开软件密码锁（随时可改）
             </h2>
             <p className="text-xs text-[#5D6963] mt-0.5 leading-relaxed">
-              默认免密码直接进入，防止长辈忘记密码带来麻烦；如想保护小金库，也可随时开启数字密码或指纹解锁。
+              免密与密码登录可随时互相切换：不想设密码了点“直接进入（免密码）”即可立即改回免密。
             </p>
           </div>
           <span className="text-[11px] font-semibold text-[#146546] whitespace-nowrap">
             当前：{settings.appLockMode === 'biometric' ? '指纹+密码' : settings.appLockMode === 'pin' ? '数字密码' : '免密码'}
           </span>
         </div>
+
+        {lockActive && (
+          <div className="rounded-xl border border-[#B5D6C5] bg-[#EEF7F2] px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <span className="text-xs text-[#14533E]">
+              后悔设密码了？点击右侧可随时取消密码，以后免密直接进
+            </span>
+            <button
+              type="button"
+              onClick={() => handleSaveAppLock('off')}
+              className="shrink-0 min-h-[32px] px-3 rounded-lg bg-white border border-[#8BBFA5] text-xs font-semibold text-[#14533E] hover:bg-[#E4F2EA] cursor-pointer whitespace-nowrap"
+            >
+              改回免密登录
+            </button>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           {(

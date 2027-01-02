@@ -41,6 +41,7 @@ interface AppLockGateProps {
     hint?: string;
     recoveryHash?: string;
   }) => void | Promise<void>;
+  onSwitchToPasswordless?: () => void | Promise<void>;
   onWipeResetAll?: () => void | Promise<void>;
 }
 
@@ -74,11 +75,13 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({
   onUnlock,
   onEnablePinAndUnlock,
   onResetLockViaRecovery,
+  onSwitchToPasswordless,
   onWipeResetAll,
 }) => {
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const [showForgot, setShowForgot] = useState(false);
+  const [switchOffAfterVerify, setSwitchOffAfterVerify] = useState(false);
   const [bioBusy, setBioBusy] = useState(false);
 
   // Logged-out password-free login chooser -> optional PIN setup
@@ -123,8 +126,15 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({
     setError('');
     try {
       const ok = await verifyBiometricUnlock();
-      if (ok) onUnlock();
-      else setError('未完成指纹/面容验证，可直接输入数字密码');
+      if (ok) {
+        if (switchOffAfterVerify && onSwitchToPasswordless) {
+          await onSwitchToPasswordless();
+        } else {
+          onUnlock();
+        }
+      } else {
+        setError('未完成指纹/面容验证，可直接输入数字密码');
+      }
     } finally {
       setBioBusy(false);
     }
@@ -141,7 +151,11 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({
     const ok = await verifyAppPin(candidate, pinHash);
     if (ok) {
       setError('');
-      onUnlock();
+      if (switchOffAfterVerify && onSwitchToPasswordless) {
+        await onSwitchToPasswordless();
+      } else {
+        onUnlock();
+      }
     } else {
       setError('密码不正确，请再试一次');
       setPin('');
@@ -410,6 +424,12 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({
           </p>
         )}
 
+        {switchOffAfterVerify && (
+          <div className="mt-3 rounded-xl border border-[#9CCAB4] bg-[#ECF7F1] px-3 py-2 text-[11.5px] text-[#14533E] leading-relaxed">
+            请先输入当前 4 位密码{bioReady ? '（或指纹）' : ''}验证身份，通过后将自动改为<strong>免密登录</strong>并进入。
+          </div>
+        )}
+
         {/* Keypad */}
         <div className="mt-5 grid grid-cols-3 gap-2.5">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
@@ -452,16 +472,32 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setShowForgot((v) => !v);
-            setRecoveryErr('');
-          }}
-          className="mt-4 text-xs font-medium text-[#4F635A] underline underline-offset-4 cursor-pointer"
-        >
-          忘记密码了？
-        </button>
+        <div className="mt-4 flex items-center justify-center gap-4">
+          {onSwitchToPasswordless && (
+            <button
+              type="button"
+              onClick={() => {
+                setSwitchOffAfterVerify((v) => !v);
+                setError('');
+              }}
+              className={`text-xs font-medium underline underline-offset-4 cursor-pointer ${
+                switchOffAfterVerify ? 'text-[#146546] font-semibold' : 'text-[#4F635A]'
+              }`}
+            >
+              {switchOffAfterVerify ? '取消改回免密' : '改回免密登录'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setShowForgot((v) => !v);
+              setRecoveryErr('');
+            }}
+            className="text-xs font-medium text-[#4F635A] underline underline-offset-4 cursor-pointer"
+          >
+            忘记密码了？
+          </button>
+        </div>
 
         {showForgot && (
           <div className="mt-3 space-y-2.5 text-left">

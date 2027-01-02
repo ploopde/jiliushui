@@ -77,6 +77,7 @@ interface AutoCapturePluginInterface {
   updateWidgetData(options: { monthLabel: string; expense: number; budget: number; net: number }): Promise<void>;
   setNotifyQuickJump(options: { enabled: boolean }): Promise<void>;
   exitToDesktop(): Promise<void>;
+  showSoftKeyboard(): Promise<void>;
 }
 
 const NativeAutoCapture = registerPlugin<AutoCapturePluginInterface>('AutoCapture');
@@ -360,5 +361,14 @@ export async function exitAndroidToDesktop(): Promise<boolean> {
     return true;
   } catch {
     return false;
+  }
+}
+
+export async function showAndroidSoftKeyboard(): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    await NativeAutoCapture.showSoftKeyboard();
+  } catch {
+    // ignore on older APK builds
   }
 }

@@ -1,7 +1,7 @@
-export const APP_VERSION = 'v1.8.5';
-export const APP_VERSION_CODE = 10805;
-export const APP_SEMVER = '1.8.5';
-export const APP_BUILD_DATE = '2027-01-01';
+export const APP_VERSION = 'v1.8.6';
+export const APP_VERSION_CODE = 10806;
+export const APP_SEMVER = '1.8.6';
+export const APP_BUILD_DATE = '2027-01-02';
 
 export interface VersionEntry {
   version: string;
@@ -11,6 +11,16 @@ export interface VersionEntry {
 }
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.8.6',
+    date: '2027-01-02',
+    title: '随时可改回免密登录、语音记账改用手机输入法语音与多笔连说自动加总',
+    notes: [
+      '随时自由切换免密与密码登录：已设密码时，无论在“我的 → 密码锁与隐私”还是直接解锁页面，都可点击“改回免密登录”（解锁页需先验证当前 4 位密码或指纹/恢复码，兼顾私密安全与后悔随时改回免密）',
+      '升级“语音记账”输入体验：去掉“开始说”按钮旁的话筒图标，点击直接唤出手机键盘，自然使用手机输入法自带语音图标输入，不再被权限弹窗卡住',
+      '支持一口气连说多笔账并自动加总：语音转文字时即使句号误断在半句话中间（如“买羊肉8斤。452块3毛4”或连续多笔带逗号/句号/无标点），也能自动拼接修复、逐笔拆分展示总支出/总收入，并支持“逐笔入账”或“加总记一笔”',
+    ],
+  },
   {
     version: 'v1.8.5',
     date: '2027-01-01',

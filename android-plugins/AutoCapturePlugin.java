@@ -3,8 +3,11 @@ package com.jialiushui.app;
 import android.Manifest;
 import android.app.Activity;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.view.View;
+import android.view.inputmethod.InputMethodManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -259,6 +262,30 @@ public class AutoCapturePlugin extends Plugin {
         if (activity != null) {
             activity.runOnUiThread(() -> {
                 activity.moveTaskToBack(true);
+                call.resolve();
+            });
+        } else {
+            call.resolve();
+        }
+    }
+
+    @PluginMethod
+    public void showSoftKeyboard(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity != null) {
+            activity.runOnUiThread(() -> {
+                try {
+                    View target = getBridge() != null && getBridge().getWebView() != null
+                            ? getBridge().getWebView()
+                            : activity.getCurrentFocus();
+                    if (target != null) {
+                        target.requestFocus();
+                        InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+                        if (imm != null) {
+                            imm.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT);
+                        }
+                    }
+                } catch (Exception ignored) {}
                 call.resolve();
             });
         } else {

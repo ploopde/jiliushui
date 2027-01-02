@@ -61,6 +61,7 @@ import { buildDemoSeedData, FAMILY_TYPE_OPTIONS } from './constants';
 import {
   clampDayToMonth,
   currentMonthKey,
+  formatMoney,
   sanitizeId,
   timestampToLocalIso,
   todayIso,
@@ -820,6 +821,18 @@ function LedgerApp() {
     showToast('已重设 4 位密码并保留全部账目');
   };
 
+  const handleSwitchToPasswordless = async () => {
+    clearBiometricRegistration();
+    await handleUpdateSettings({
+      appLockMode: 'off',
+      appLockPinHash: '',
+      appLockHint: '',
+      appLockRecoveryHash: '',
+    });
+    clearLoggedOutState();
+    showToast('已验证身份并改回免密登录，以后打开不再需要密码');
+  };
+
   const handleWipeResetAll = async () => {
     wipeAllLocalLedgerStorage();
     clearBiometricRegistration();
@@ -1027,6 +1040,76 @@ function LedgerApp() {
       ledger: activeSettings?.ledgers[0] || '日常家庭账',
       note: draft.note,
     });
+  };
+
+  const handleVoiceBatchSave = async (drafts: VoiceParsedResult[]) => {
+    if (drafts.length === 0) return;
+    const defaultLedger = activeSettings?.ledgers[0] || '日常家庭账';
+    let totalExpense = 0;
+    let totalIncome = 0;
+    for (const d of drafts) {
+      if (d.type === 'income') totalIncome += d.amount;
+      else totalExpense += d.amount;
+    }
+    totalExpense = Math.round(totalExpense * 100) / 100;
+    totalIncome = Math.round(totalIncome * 100) / 100;
+
+    if (localMode) {
+      const records: TransactionRecord[] = drafts.map((d) => ({
+        id: makeLocalId('tx'),
+        ownerId: 'local_device',
+        type: d.type,
+        amount: d.amount,
+        category: d.category,
+        title: d.category,
+        date: d.date,
+        member: d.member,
+        scope: d.scope,
+        ledger: defaultLedger,
+        source: 'manual',
+        note: d.note,
+      }));
+      setTransactions((prev) => [...records, ...prev]);
+      setSelectedMonth(drafts[0].date.slice(0, 7));
+    } else if (uid && db) {
+      const path = `users/${uid}/transactions`;
+      try {
+        const batch = writeBatch(db);
+        for (const d of drafts) {
+          const ref = doc(collection(db, path));
+          batch.set(ref, {
+            ownerId: uid,
+            type: d.type,
+            amount: d.amount,
+            category: d.category,
+            title: d.category,
+            date: d.date,
+            member: d.member,
+            scope: d.scope,
+            ledger: defaultLedger,
+            source: 'manual',
+            note: d.note,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+        setSelectedMonth(drafts[0].date.slice(0, 7));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, path);
+        return;
+      }
+    }
+
+    if (totalIncome > 0 && totalExpense > 0) {
+      showToast(
+        `已记入 ${drafts.length} 笔账单（收入 ${formatMoney(totalIncome)}，支出 ${formatMoney(totalExpense)}）`
+      );
+    } else if (totalIncome > 0) {
+      showToast(`已记入 ${drafts.length} 笔收入，共 ${formatMoney(totalIncome)}`);
+    } else {
+      showToast(`已记入 ${drafts.length} 笔支出，共 ${formatMoney(totalExpense)}`);
+    }
   };
 
   const handleRestoreFullBackup = async (payload: FullBackupPayload, mode: 'replace' | 'merge') => {
@@ -1721,6 +1804,7 @@ function LedgerApp() {
           showToast('已启用 4 位数字密码锁');
         }}
         onResetLockViaRecovery={handleResetLockViaRecovery}
+        onSwitchToPasswordless={handleSwitchToPasswordless}
         onWipeResetAll={localMode ? handleWipeResetAll : undefined}
       />
     );
@@ -2070,6 +2154,7 @@ function LedgerApp() {
             setSheetOpen(true);
           }}
           onDirectSave={handleVoiceDirectSave}
+          onDirectSaveBatch={handleVoiceBatchSave}
           onToast={showToast}
         />
 
@@ -2099,6 +2184,7 @@ function LedgerApp() {
               showToast('已启用 4 位数字密码锁');
             }}
             onResetLockViaRecovery={handleResetLockViaRecovery}
+            onSwitchToPasswordless={handleSwitchToPasswordless}
             onWipeResetAll={localMode ? handleWipeResetAll : undefined}
           />
         )}

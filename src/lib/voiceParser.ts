@@ -14,6 +14,16 @@ export interface VoiceParsedResult {
   memoryMatched?: string;
 }
 
+export interface VoiceUtteranceResult {
+  items: VoiceParsedResult[];
+  totalExpense: number;
+  totalIncome: number;
+  netTotal: number;
+  sameType: EntryType | null;
+  sameTypeTotal: number;
+  dominantCategory: string;
+}
+
 const CN_DIGITS: Record<string, number> = {
   零: 0,
   〇: 0,
@@ -37,7 +47,6 @@ function chineseNumberToFloat(raw: string): number {
     .replace(/\.+$/, '');
   if (!s) return 0;
 
-  // Handle "120.5" or "68.5"
   if (/^\d+(?:\.\d{1,2})?$/.test(s)) return Number(s);
 
   const [intPart, fracPart] = s.split('.');
@@ -98,6 +107,12 @@ const NON_MONEY_DATE_TIME_RE =
 const NON_MONEY_QTY_RE =
   /(?:(?:\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千万]+)\s*(?:斤半|公斤|千克|毫克|斤|两|克|kg|g|ml|升|个|只|条|双|件|套|箱|袋|盒|瓶|包|杯|碗|份|张|台|辆|次|天|周|个月|年|小时|分钟|公里|千米|米|厘米|平米|平方米|平方|度|岁|号|楼|室)|(?:尾号|卡号|后四位|单号)\s*\d+)/gi;
 
+function maskSameLength(text: string): string {
+  return text
+    .replace(NON_MONEY_DATE_TIME_RE, (m) => ' '.repeat(m.length))
+    .replace(NON_MONEY_QTY_RE, (m) => ' '.repeat(m.length));
+}
+
 function parseSpokenFraction(jiaoRaw?: string, fenRaw?: string, zeroFenRaw?: string): number {
   if (zeroFenRaw !== undefined) {
     return singleCnDigit(zeroFenRaw) / 100;
@@ -107,11 +122,8 @@ function parseSpokenFraction(jiaoRaw?: string, fenRaw?: string, zeroFenRaw?: str
   return jiao / 10 + fen / 100;
 }
 
-function extractVoiceAmount(text: string): number {
-  // Mask out dates, clock times, phone/card tail digits, and quantities/weights (e.g. "8斤", "15斤", "3月5号")
-  const sanitized = text
-    .replace(NON_MONEY_DATE_TIME_RE, ' ')
-    .replace(NON_MONEY_QTY_RE, ' ');
+export function extractVoiceAmount(text: string): number {
+  const sanitized = maskSameLength(text);
 
   // 1. Arabic decimal explicitly followed by 元/块 (e.g. "452.34元", "35.5块")
   const decCurrencyMatches = Array.from(
@@ -168,13 +180,49 @@ function extractVoiceAmount(text: string): number {
   return 0;
 }
 
+const FULL_MONEY_SPAN_RE =
+  /(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?\s*(?:块钱|块|元)(?:\s*(?:[零〇]\s*[0-9零〇一二两三四五六七八九]\s*分|[0-9零〇一二两三四五六七八九]\s*(?:毛|角)(?:\s*[0-9零〇一二两三四五六七八九]\s*分?)?|[0-9零〇一二两三四五六七八九](?!\d)))?|[零〇一二两三四五六七八九十百千万]+\s*(?:块钱|块|元)(?:\s*[零〇]?[零〇一二两三四五六七八九]\s*(?:毛|角)?(?:\s*[零〇一二两三四五六七八九]\s*分?)?)?|[零〇一二两三四五六七八九]*[十百千万][零〇一二两三四五六七八九十百千万]+|\b\d+(?:\.\d{1,2})?\b)/g;
+
+/**
+ * Splits a punctuation-free breath containing multiple items (e.g. "早饭12块午饭35块晚饭48块"
+ * or "买了3斤苹果15元和2斤香蕉8元") right after each completed money span.
+ */
+function splitMultipleMoneyClauses(chunk: string): string[] {
+  const masked = maskSameLength(chunk);
+  const spans: Array<{ start: number; end: number }> = [];
+  for (const m of masked.matchAll(FULL_MONEY_SPAN_RE)) {
+    if (m.index === undefined) continue;
+    const end = m.index + m[0].length;
+    spans.push({ start: m.index, end });
+  }
+  if (spans.length <= 1) return [chunk];
+
+  const pieces: string[] = [];
+  let cursor = 0;
+  for (let i = 0; i < spans.length - 1; i++) {
+    const end = spans[i].end;
+    const seg = chunk.slice(cursor, end).trim();
+    if (seg) pieces.push(seg);
+    cursor = end;
+  }
+  const tail = chunk.slice(cursor).trim();
+  if (tail) pieces.push(tail);
+  return pieces.length > 0 ? pieces : [chunk];
+}
+
+function isSummaryQuestionOrFiller(text: string): boolean {
+  const s = text.trim();
+  if (!s) return true;
+  return /^(?:一共|总共|合计|总计|共)?(?:多少|几)?(?:钱|元|块)?$/.test(s);
+}
+
 function shiftDays(baseIso: string, delta: number): string {
   const [y, m, d] = baseIso.split('-').map(Number);
   const dt = new Date(y, m - 1, d + delta);
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 }
 
-function extractVoiceDate(text: string, refToday: string): string {
+function extractExplicitVoiceDate(text: string, refToday: string): string | null {
   if (/前天/.test(text)) return shiftDays(refToday, -2);
   if (/昨天/.test(text)) return shiftDays(refToday, -1);
   if (/今天/.test(text)) return refToday;
@@ -191,7 +239,7 @@ function extractVoiceDate(text: string, refToday: string): string {
       return candidate;
     }
   }
-  return refToday;
+  return null;
 }
 
 function detectVoiceCategory(type: EntryType, text: string): string {
@@ -206,13 +254,13 @@ function detectVoiceCategory(type: EntryType, text: string): string {
     return '其他收入';
   }
   if (
-    /买菜|菜场|菜市|排骨|猪肉|羊肉|牛肉|鸡肉|鸭肉|鹅肉|肉类|海鲜|鱼|虾|螃蟹|鸡蛋|鸭蛋|豆腐|蔬菜|青菜|白菜|土豆|西红柿|大米|白面|面粉|食用油|粮油|调料|葱姜蒜|超市|水果|盒马|永辉|生鲜/.test(
+    /买菜|买肉|鲜肉|五花肉|瘦肉|肋排|肉馅|熟食|卤味|菜场|菜市|排骨|猪肉|羊肉|牛肉|鸡肉|鸭肉|鹅肉|肉类|海鲜|鱼|虾|螃蟹|鸡蛋|鸭蛋|豆腐|蔬菜|青菜|白菜|土豆|西红柿|大米|白面|面粉|食用油|粮油|调料|葱姜蒜|超市|水果|苹果|香蕉|橙子|橘子|葡萄|西瓜|草莓|盒马|永辉|生鲜/.test(
       text
     )
   ) {
     return '买菜做饭';
   }
-  if (/外卖|吃饭|午餐|晚餐|早餐|早饭|午饭|晚饭|餐厅|饭店|奶茶|咖啡|火锅|面馆|请客|夜宵|烧烤|饺子|包子/.test(text)) {
+  if (/外卖|吃饭|午餐|晚餐|早餐|早饭|午饭|晚饭|餐厅|饭店|奶茶|咖啡|火锅|面馆|请客|夜宵|烧烤|饺子|包子|早点|点心/.test(text)) {
     return '餐饮外卖';
   }
   if (/打车|滴滴|地铁|公交|高铁|火车|加油|停车|高速|出租|车费|油费/.test(text)) return '坐车交通';
@@ -230,12 +278,16 @@ function detectVoiceCategory(type: EntryType, text: string): string {
   return '其他支出';
 }
 
-export function parseVoiceSentence(
-  sentence: string,
+function buildParsedItem(
+  clause: string,
   members: string[],
-  refToday: string = todayIso()
+  dateToUse: string,
+  rules: ReturnType<typeof loadCounterpartyRules>
 ): VoiceParsedResult | null {
-  const clean = sentence.trim().replace(/[。！!？?]+$/g, '');
+  const clean = clause
+    .trim()
+    .replace(/^[，,。！？!?;；、\s]+|[，,。！？!?;；、\s]+$/g, '')
+    .replace(/^(?:然后|接着|另外|还有|以及|并且|再就是|和)\s*/, '');
   if (!clean) return null;
 
   const amount = extractVoiceAmount(clean);
@@ -247,7 +299,6 @@ export function parseVoiceSentence(
     ) && !/(?:发红包|花了|支出|买了|付了|交了|给了)/.test(clean);
   const type: EntryType = isIncome ? 'income' : 'expense';
 
-  const date = extractVoiceDate(clean, refToday);
   let member = members[0] || '公账';
   for (const m of members) {
     if (m && clean.includes(m)) {
@@ -260,7 +311,7 @@ export function parseVoiceSentence(
   let scope: LedgerScope = /自己|个人|私用/.test(clean) ? 'private' : 'public';
   let memoryMatched: string | undefined;
 
-  const rule = matchCounterpartyRule(clean, type, loadCounterpartyRules());
+  const rule = matchCounterpartyRule(clean, type, rules);
   if (rule) {
     category = rule.category;
     if (rule.member) member = rule.member;
@@ -268,17 +319,144 @@ export function parseVoiceSentence(
     memoryMatched = rule.keyword;
   }
 
-  // Keep original sentence cleanly as 备注 while 事项说明 strictly equals category
-  const note = clean.slice(0, 260);
   return {
     type,
     amount,
     category,
     title: category,
-    date,
+    date: dateToUse,
     member,
     scope,
-    note,
+    note: clean.slice(0, 260),
     ...(memoryMatched ? { memoryMatched } : {}),
   };
+}
+
+/**
+ * Parses a full spoken utterance (supporting 1 or many items, irregular "。" breaks
+ * mid-sentence from voice dictation, and totals across all items).
+ */
+export function parseVoiceUtterance(
+  utterance: string,
+  members: string[],
+  refToday: string = todayIso()
+): VoiceUtteranceResult {
+  const empty: VoiceUtteranceResult = {
+    items: [],
+    totalExpense: 0,
+    totalIncome: 0,
+    netTotal: 0,
+    sameType: null,
+    sameTypeTotal: 0,
+    dominantCategory: '其他支出',
+  };
+  const trimmed = (utterance || '').trim();
+  if (!trimmed) return empty;
+
+  const roughChunks = trimmed
+    .split(/[，,。！？!?;；\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const fineChunks = roughChunks.flatMap(splitMultipleMoneyClauses);
+
+  // Repair voice dictation breaks where a clause without money (e.g. "买羊肉8斤。")
+  // got separated by "。" from its amount ("452块3毛4")
+  const mergedClauses: string[] = [];
+  let pendingPrefix: string[] = [];
+  let runningAmountSum = 0;
+
+  for (const chunk of fineChunks) {
+    if (isSummaryQuestionOrFiller(chunk)) continue;
+    const amt = extractVoiceAmount(chunk);
+    if (amt <= 0) {
+      pendingPrefix.push(chunk);
+      continue;
+    }
+    // Skip trailing explicit spoken total like "一共80元" when it equals already-parsed items
+    if (
+      mergedClauses.length >= 2 &&
+      pendingPrefix.length === 0 &&
+      /^(?:一共|总共|合计|总计|共花了?|总共花了?)/.test(chunk) &&
+      Math.abs(amt - runningAmountSum) < 0.05
+    ) {
+      continue;
+    }
+    const combined =
+      pendingPrefix.length > 0 ? `${pendingPrefix.join('，')}，${chunk}` : chunk;
+    pendingPrefix = [];
+    mergedClauses.push(combined);
+    runningAmountSum += amt;
+  }
+
+  // Trailing descriptive clause without money (e.g. "买菜35元。在永辉超市")
+  if (pendingPrefix.length > 0 && mergedClauses.length > 0) {
+    const tailText = pendingPrefix.filter((s) => !isSummaryQuestionOrFiller(s)).join('，');
+    if (tailText) {
+      mergedClauses[mergedClauses.length - 1] = `${mergedClauses[mergedClauses.length - 1]}，${tailText}`;
+    }
+  }
+
+  const rules = loadCounterpartyRules();
+  const items: VoiceParsedResult[] = [];
+  let inheritedDate = refToday;
+
+  for (const clause of mergedClauses) {
+    const explicitDate = extractExplicitVoiceDate(clause, refToday);
+    if (explicitDate) inheritedDate = explicitDate;
+    const item = buildParsedItem(clause, members, explicitDate || inheritedDate, rules);
+    if (item) items.push(item);
+  }
+
+  let totalExpense = 0;
+  let totalIncome = 0;
+  const catSums = new Map<string, number>();
+
+  for (const it of items) {
+    if (it.type === 'income') totalIncome += it.amount;
+    else totalExpense += it.amount;
+    catSums.set(it.category, (catSums.get(it.category) || 0) + it.amount);
+  }
+
+  totalExpense = Math.round(totalExpense * 100) / 100;
+  totalIncome = Math.round(totalIncome * 100) / 100;
+  const netTotal = Math.round((totalIncome - totalExpense) * 100) / 100;
+
+  let sameType: EntryType | null = null;
+  if (items.length > 0) {
+    const firstType = items[0].type;
+    if (items.every((i) => i.type === firstType)) {
+      sameType = firstType;
+    }
+  }
+  const sameTypeTotal =
+    sameType === 'income' ? totalIncome : sameType === 'expense' ? totalExpense : 0;
+
+  let dominantCategory = items[0]?.category || '其他支出';
+  let maxCatAmt = -1;
+  for (const [cat, val] of catSums.entries()) {
+    if (val > maxCatAmt) {
+      maxCatAmt = val;
+      dominantCategory = cat;
+    }
+  }
+
+  return {
+    items,
+    totalExpense,
+    totalIncome,
+    netTotal,
+    sameType,
+    sameTypeTotal,
+    dominantCategory,
+  };
+}
+
+export function parseVoiceSentence(
+  sentence: string,
+  members: string[],
+  refToday: string = todayIso()
+): VoiceParsedResult | null {
+  const res = parseVoiceUtterance(sentence, members, refToday);
+  return res.items[0] || null;
 }
