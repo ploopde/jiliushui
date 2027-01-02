@@ -732,8 +732,8 @@ export function PendingInboxView({
     },
     {
       key: 'bankEnabled' as const,
-      title: '各银行 App 动账（优先）',
-      desc: '优先截取 · 自动提取对方单位写入备注（工/建/农/中/招/交/邮储等）',
+      title: '银行通知栏提醒（优先）',
+      desc: '仅读取系统通知栏弹窗，无法进入银行 App 内部读取历史详情；若弹窗含对方单位会自动提取，未含时可截图补全',
       icon: Building2,
       iconBg: 'bg-[#EFEAFE] text-[#5B21B6] border border-[#D4C7FA]',
       ready: nativeStatus.notificationListenerEnabled,
@@ -743,7 +743,7 @@ export function PendingInboxView({
     {
       key: 'smsEnabled' as const,
       title: '银行短信通知（兜底）',
-      desc: '无动账提醒时自动补录，后续收到动账将自动补全对方单位',
+      desc: '无通知栏提醒或回扫近 3 天历史时自动补录；短信未含对方单位时，可拍/选银行 App 详情截图一键补全',
       icon: Mail,
       iconBg: 'bg-[#FEF3DF] text-[#B45309] border border-[#F5D6A0]',
       ready: nativeStatus.smsPermissionGranted || nativeStatus.notificationListenerEnabled,
@@ -764,7 +764,7 @@ export function PendingInboxView({
             </h2>
             <p className="text-xs text-white/78 mt-1 leading-snug">
               {nativeStatus.supported
-                ? '优先截取各银行 App 动账提醒（自动提取对方单位写入备注），无动账时以短信通知兜底'
+                ? '优先读取系统通知栏弹窗（无法读取银行 App 内部页面），无提醒时由银行短信补位'
                 : '安卓安装包已内置原生监听；网页版可使用粘贴、剪贴板或导入 CSV'}
             </p>
           </div>
@@ -1068,9 +1068,15 @@ export function PendingInboxView({
       </section>
 
       {/* Honest note on WeChat 1-on-1 red packets where WeChat hides amounts */}
-      <div className="rounded-2xl bg-white border border-[#CFD8CF] px-3.5 py-2.5 text-xs text-[#3D4B44] leading-relaxed shadow-[0_1px_2px_rgba(22,33,28,0.04)]">
-        <span className="font-semibold text-[#16211C]">关于微信红包小提示：</span>
-        “微信支付/收款助手/已存入零钱”通知会自动抓取；若是私聊里收到的红包，微信系统通知默认隐藏金额，可顺手截一张“零钱明细”点下方<strong>选截图识账</strong>补齐。
+      <div className="rounded-2xl bg-white border border-[#CFD8CF] px-3.5 py-2.5 text-xs text-[#3D4B44] leading-relaxed shadow-[0_1px_2px_rgba(22,33,28,0.04)] space-y-1.5">
+        <p>
+          <span className="font-semibold text-[#16211C]">关于银行动账提醒：</span>
+          受安卓系统安全限制，本软件只能读取银行 App 弹到<strong>系统通知栏</strong>的文字，无法进入银行 App 内部翻阅“动账通知”详情页。若通知栏推送或短信未含对方单位，截一张详情页点下方<strong>选截图识账</strong>即可自动补全单位名称（不会重复记账）。
+        </p>
+        <p>
+          <span className="font-semibold text-[#16211C]">关于微信红包小提示：</span>
+          “微信支付/收款助手/已存入零钱”通知会自动抓取；若是私聊里收到的红包，微信系统通知默认隐藏金额，可顺手截一张“零钱明细”点下方<strong>选截图识账</strong>补齐。
+        </p>
       </div>
 
       {/* Quick Clipboard / Bank Statement / CSV Input Card */}
