@@ -1,8 +1,18 @@
 import { TransactionRecord } from '../types';
-import { todayIso } from './format';
 
 export type AccountKind = 'asset' | 'liability';
-export type AccountGroup = 'bank' | 'wechat' | 'alipay' | 'cash' | 'credit' | 'loan' | 'other';
+export type AccountGroup =
+  | 'bank'
+  | 'wechat'
+  | 'alipay'
+  | 'cash'
+  | 'receivable'
+  | 'credit'
+  | 'loan'
+  | 'payable'
+  | 'other';
+
+export type AccountCalcMode = 'all_history' | 'after_snapshot';
 
 export interface AccountRecord {
   id: string;
@@ -12,7 +22,8 @@ export interface AccountRecord {
   cardTail?: string;
   matchKeyword?: string;
   snapshotBalance: number;
-  snapshotDate: string; // YYYY-MM-DD
+  snapshotDate: string; // '' when calcMode === 'all_history', or YYYY-MM-DD
+  calcMode?: AccountCalcMode;
   note?: string;
   updatedAt: string;
 }
@@ -20,57 +31,74 @@ export interface AccountRecord {
 const ACCOUNTS_KEY = 'jialiushui_accounts_v1';
 
 export const ACCOUNT_GROUP_LABELS: Record<AccountGroup, string> = {
-  bank: '银行卡',
+  bank: '银行卡/存单',
   wechat: '微信零钱',
   alipay: '支付宝',
-  cash: '现金',
-  credit: '信用卡',
+  cash: '手头现金',
+  receivable: '别人欠我（借出/待报销）',
+  credit: '信用卡欠款',
   loan: '房贷/车贷',
-  other: '其他',
+  payable: '我欠别人（私人借款）',
+  other: '其他资产/负债',
 };
 
 export function createPresetAccounts(): AccountRecord[] {
-  const today = todayIso();
   const now = new Date().toISOString();
+  const base = Date.now();
   return [
     {
-      id: `acc_boc_${Date.now()}`,
+      id: `acc_boc_${base}`,
       name: '中国银行储蓄卡',
       kind: 'asset',
       group: 'bank',
       matchKeyword: '中国银行',
       snapshotBalance: 0,
-      snapshotDate: today,
+      snapshotDate: '',
+      calcMode: 'all_history',
       updatedAt: now,
     },
     {
-      id: `acc_wx_${Date.now() + 1}`,
+      id: `acc_wx_${base + 1}`,
       name: '微信零钱',
       kind: 'asset',
       group: 'wechat',
-      matchKeyword: '微信',
+      matchKeyword: '微信,零钱',
       snapshotBalance: 0,
-      snapshotDate: today,
+      snapshotDate: '',
+      calcMode: 'all_history',
       updatedAt: now,
     },
     {
-      id: `acc_ali_${Date.now() + 2}`,
+      id: `acc_ali_${base + 2}`,
       name: '支付宝余额',
       kind: 'asset',
       group: 'alipay',
-      matchKeyword: '支付宝',
+      matchKeyword: '支付宝,余额宝',
       snapshotBalance: 0,
-      snapshotDate: today,
+      snapshotDate: '',
+      calcMode: 'all_history',
       updatedAt: now,
     },
     {
-      id: `acc_cc_${Date.now() + 3}`,
+      id: `acc_cash_${base + 3}`,
+      name: '手头现金',
+      kind: 'asset',
+      group: 'cash',
+      matchKeyword: '现金',
+      snapshotBalance: 0,
+      snapshotDate: '',
+      calcMode: 'all_history',
+      updatedAt: now,
+    },
+    {
+      id: `acc_cc_${base + 4}`,
       name: '信用卡欠款',
       kind: 'liability',
       group: 'credit',
-      matchKeyword: '信用卡',
+      matchKeyword: '信用卡,花呗',
       snapshotBalance: 0,
-      snapshotDate: today,
+      snapshotDate: '',
+      calcMode: 'all_history',
       updatedAt: now,
     },
   ];
@@ -101,13 +129,17 @@ export function estimateAccountBalance(
   account: AccountRecord,
   transactions: TransactionRecord[]
 ): { estimated: number; delta: number; matchedCount: number } {
-  const kw = (account.matchKeyword || '').trim().toLowerCase();
+  const kwList = (account.matchKeyword || '')
+    .split(/[,，、\s]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
   const tail = (account.cardTail || '').trim();
+  const useAllHistory = account.calcMode === 'all_history' || !account.snapshotDate;
   let delta = 0;
   let matchedCount = 0;
 
   for (const t of transactions) {
-    if (t.date <= account.snapshotDate) continue;
+    if (!useAllHistory && account.snapshotDate && t.date <= account.snapshotDate) continue;
 
     if (t.type === 'transfer') {
       if (t.fromAccountId === account.id) {
@@ -120,18 +152,28 @@ export function estimateAccountBalance(
       continue;
     }
 
-    const noteLower = (t.note || '').toLowerCase();
+    // If user explicitly linked this transaction to another account, respect it
+    if (
+      (t.fromAccountId && t.fromAccountId !== account.id) ||
+      (t.toAccountId && t.toAccountId !== account.id)
+    ) {
+      continue;
+    }
+
+    const haystack = `${t.title || ''} ${t.category || ''} ${t.note || ''} ${t.ledger || ''}`.toLowerCase();
     let matched = false;
     if (t.fromAccountId === account.id || t.toAccountId === account.id) {
       matched = true;
-    } else if (tail && noteLower.includes(tail)) {
+    } else if (tail && haystack.includes(tail)) {
       matched = true;
-    } else if (kw && noteLower.includes(kw)) {
+    } else if (account.group === 'wechat' && t.source === 'wechat') {
       matched = true;
-    } else if (!tail && !kw) {
-      if (account.group === 'wechat' && t.source === 'wechat') matched = true;
-      else if (account.group === 'alipay' && t.source === 'alipay') matched = true;
+    } else if (account.group === 'alipay' && t.source === 'alipay') {
+      matched = true;
+    } else if (kwList.length > 0 && kwList.some((kw) => haystack.includes(kw))) {
+      matched = true;
     }
+
     if (!matched) continue;
     matchedCount++;
     if (account.kind === 'asset') {

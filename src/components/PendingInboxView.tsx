@@ -175,6 +175,8 @@ export function PendingInboxView({
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const csvInputRef = useRef<HTMLInputElement | null>(null);
   const syncingRef = useRef(false);
+  const promptSmsAfterNotifReturnRef = useRef(false);
+  const [smsNeedsSettingsJump, setSmsNeedsSettingsJump] = useState(false);
 
   const refreshNativeStatus = useCallback(async (): Promise<AutoCaptureStatus> => {
     const s = await getAutoCaptureStatus();
@@ -352,7 +354,28 @@ export function PendingInboxView({
 
     const onResume = () => {
       if (document.visibilityState === 'visible') {
-        refreshNativeStatus().then((st) => {
+        refreshNativeStatus().then(async (st) => {
+          if (
+            promptSmsAfterNotifReturnRef.current &&
+            st.supported &&
+            st.notificationListenerEnabled &&
+            !st.smsPermissionGranted
+          ) {
+            promptSmsAfterNotifReturnRef.current = false;
+            window.setTimeout(async () => {
+              const granted = await requestAndroidSmsPermission();
+              await refreshNativeStatus();
+              if (granted) {
+                setSmsNeedsSettingsJump(false);
+                setParseHint('已顺便开启银行短信权限，后续收到银行动账短信将自动提取。');
+              } else {
+                setSmsNeedsSettingsJump(true);
+                setParseHint('通知权限已开！请在系统弹窗或点上方“去权限页开短信”完成短信授权。');
+              }
+            }, 350);
+          } else {
+            promptSmsAfterNotifReturnRef.current = false;
+          }
           if (st.supported && st.queuedCount > 0) {
             handleSyncNative(true);
           }
@@ -379,8 +402,12 @@ export function PendingInboxView({
   }, [refreshNativeStatus]);
 
   const handleOpenNotifSettings = async () => {
+    if (!nativeStatus.smsPermissionGranted) {
+      promptSmsAfterNotifReturnRef.current = true;
+    }
     const ok = await openAndroidNotificationSettings();
     if (!ok) {
+      promptSmsAfterNotifReturnRef.current = false;
       setParseHint('请在已安装的安卓版「家流水」APK 中点击此按钮，即可一键跳转系统“通知使用权”设置。');
     }
   };
@@ -388,19 +415,24 @@ export function PendingInboxView({
   const handleOpenAppDetails = async () => {
     const ok = await openAndroidAppDetailsSettings();
     if (!ok) {
-      setParseHint('请在手机“设置 → 应用 → 家流水 → 右上角⋮”中打开“允许受限制的设置”。');
+      setParseHint('请在手机“设置 → 应用 → 家流水 → 右上角⋮”中打开“允许受限制的设置”与“短信”权限。');
     }
   };
 
   const handleRequestSms = async () => {
+    setParseError('');
     const granted = await requestAndroidSmsPermission();
     await refreshNativeStatus();
     if (granted) {
-      setParseHint('短信读取权限已开启，后续收到各银行动账短信将自动提取。');
+      setSmsNeedsSettingsJump(false);
+      setParseHint('短信读取权限已开启，后续收到各银行动账短信将自动提取并可补扫近3天短信。');
     } else if (!nativeStatus.supported) {
       setParseHint('请在安卓版「家流水」安装包中授权短信权限。');
     } else {
-      setParseError('未获得短信权限，你仍可通过“通知使用权”监听短信提醒。');
+      setSmsNeedsSettingsJump(true);
+      setParseError(
+        '系统未直接弹出/通过短信授权（安卓13+需先点“允许受限制的设置”或进“应用权限 → 短信”手动允许）。'
+      );
     }
   };
 
@@ -742,12 +774,14 @@ export function PendingInboxView({
     },
     {
       key: 'smsEnabled' as const,
-      title: '银行短信通知（兜底）',
-      desc: '无通知栏提醒或回扫近 3 天历史时自动补录；短信未含对方单位时，可拍/选银行 App 详情截图一键补全',
+      title: '银行短信通知（最常用）',
+      desc: nativeStatus.supported && !nativeStatus.smsPermissionGranted && nativeStatus.notificationListenerEnabled
+        ? '通知栏已接通；请再开“短信权限”防漏抓并支持补扫近 3 天银行短信'
+        : '无通知栏提醒或回扫近 3 天历史时自动补录；短信未含对方单位时，可拍/选银行 App 详情截图一键补全',
       icon: Mail,
       iconBg: 'bg-[#FEF3DF] text-[#B45309] border border-[#F5D6A0]',
-      ready: nativeStatus.smsPermissionGranted || nativeStatus.notificationListenerEnabled,
-      actionLabel: nativeStatus.smsPermissionGranted ? '已授权' : '开启短信权限',
+      ready: nativeStatus.smsPermissionGranted,
+      actionLabel: nativeStatus.smsPermissionGranted ? '已授权' : '一键开启短信权限',
       onAction: handleRequestSms,
     },
   ];
@@ -969,38 +1003,67 @@ export function PendingInboxView({
         </section>
       )}
 
-      {/* Samsung / Android 13+ Restricted Settings Guide */}
-      {nativeStatus.supported && (!nativeStatus.notificationListenerEnabled || !nativeStatus.serviceConnected) && (
+      {/* Unified Android Permission Setup Card (Notification Access + SMS Permission together) */}
+      {nativeStatus.supported &&
+        (!nativeStatus.notificationListenerEnabled ||
+          !nativeStatus.serviceConnected ||
+          !nativeStatus.smsPermissionGranted) && (
         <section className="rounded-2xl bg-[#FFF8EB] border border-[#F5D9A6] p-4 space-y-3">
           <div className="flex items-start gap-2.5">
             <AlertCircle className="w-5 h-5 text-[#B45309] shrink-0 mt-0.5" />
             <div className="space-y-1">
               <h3 className="text-sm font-semibold text-[#7C3A05]">
-                {!nativeStatus.notificationListenerEnabled
-                  ? '还差一步：需在手机系统里授权后才能自动抓账'
-                  : '权限已开但后台服务未连接'}
+                {!nativeStatus.notificationListenerEnabled && !nativeStatus.smsPermissionGranted
+                  ? '还差两项授权：请开启“通知使用权”和“银行短信权限”'
+                  : !nativeStatus.notificationListenerEnabled
+                    ? '还差一步：需在系统里开启“通知使用权”'
+                    : !nativeStatus.smsPermissionGranted
+                      ? '通知权已开！还差最常用的“短信读取权限”未开启'
+                      : '权限已开但后台服务未连接'}
               </h3>
               <p className="text-xs text-[#8A4D16] leading-relaxed">
-                安卓 13 以上（尤其是三星、华为、小米、OPPO）对自行安装的 APK 默认会灰显“通知使用权”。请先点“第一步”进入应用信息 → 右上角⋮ → 点“允许受限制的设置”；再点“第二步”开启「家流水自动记账监听」。完成后切回本页会自动刷新。
+                {!nativeStatus.notificationListenerEnabled
+                  ? '微信、支付宝和银行 App 弹窗共用“通知使用权”；银行短信需单独允许系统短信弹窗（安卓13+若灰显或无法弹出，请先点“允许受限制的设置”或进应用权限页开“短信”）。开启通知权返回后会自动弹出短信授权框。'
+                  : !nativeStatus.smsPermissionGranted
+                    ? '安卓系统把“通知权”和“短信权”分开了。点下方“一键开启短信权限”允许后，才能稳定抓取各银行动账短信并补扫近3天漏记短信。'
+                    : '通知权限已开，但系统尚未连上后台服务。建议开关一次「家流水自动记账监听」，或到应用设置中关闭省电限制。'}
               </p>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={handleOpenAppDetails}
-              className="min-h-[40px] px-3.5 rounded-xl bg-white border border-[#EBC585] text-xs font-semibold text-[#8A4D16] flex items-center gap-1.5 cursor-pointer"
-            >
-              <Settings className="w-3.5 h-3.5" />
-              第一步：允许受限制的设置
-            </button>
+            {(!nativeStatus.notificationListenerEnabled || smsNeedsSettingsJump) && (
+              <button
+                type="button"
+                onClick={handleOpenAppDetails}
+                className="min-h-[38px] px-3 rounded-xl bg-white border border-[#EBC585] text-xs font-semibold text-[#8A4D16] flex items-center gap-1.5 cursor-pointer"
+              >
+                <Settings className="w-3.5 h-3.5" />
+                {smsNeedsSettingsJump ? '去应用权限页开“短信”' : '1. 允许受限制的设置'}
+              </button>
+            )}
             <button
               type="button"
               onClick={handleOpenNotifSettings}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[#B45309] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                nativeStatus.notificationListenerEnabled
+                  ? 'bg-[#E9F4EE] border border-[#BDE0CD] text-[#146546]'
+                  : 'bg-[#B45309] text-white'
+              }`}
             >
               <BellRing className="w-3.5 h-3.5" />
-              第二步：开启通知使用权
+              {nativeStatus.notificationListenerEnabled ? '✓ 通知权已开启' : '2. 开启通知使用权'}
+            </button>
+            <button
+              type="button"
+              onClick={handleRequestSms}
+              className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                nativeStatus.smsPermissionGranted
+                  ? 'bg-[#E9F4EE] border border-[#BDE0CD] text-[#146546]'
+                  : 'bg-[#15805D] text-white'
+              }`}
+            >
+              <Mail className="w-3.5 h-3.5" />
+              {nativeStatus.smsPermissionGranted ? '✓ 短信权已开启' : '一键开启短信权限'}
             </button>
           </div>
         </section>
@@ -1015,7 +1078,9 @@ export function PendingInboxView({
           const badgeLabel = !nativeStatus.supported
             ? enabled ? '已勾选' : '已暂停'
             : !ch.ready
-              ? '待授权'
+              ? ch.key === 'smsEnabled'
+                ? '待开短信权'
+                : '待授权'
               : enabled
                 ? '监听中'
                 : '已暂停';

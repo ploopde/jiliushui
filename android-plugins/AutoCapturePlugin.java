@@ -1,6 +1,7 @@
 package com.jialiushui.app;
 
 import android.Manifest;
+import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -11,7 +12,9 @@ import android.graphics.Color;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.provider.Settings;
+import android.speech.RecognizerIntent;
 import android.util.Base64;
+import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -19,6 +22,7 @@ import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
@@ -39,6 +43,10 @@ import java.util.List;
         @Permission(
             alias = "sms",
             strings = { Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS }
+        ),
+        @Permission(
+            alias = "mic",
+            strings = { Manifest.permission.RECORD_AUDIO }
         )
     }
 )
@@ -263,6 +271,62 @@ public class AutoCapturePlugin extends Plugin {
         }
         JSObject ret = new JSObject();
         ret.put("granted", granted);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestMicPermission(PluginCall call) {
+        if (ContextCompat.checkSelfPermission(getContext(), Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED
+                || getPermissionState("mic") == PermissionState.GRANTED) {
+            JSObject ret = new JSObject();
+            ret.put("granted", true);
+            call.resolve(ret);
+            return;
+        }
+        requestPermissionForAlias("mic", call, "micPermissionCallback");
+    }
+
+    @PermissionCallback
+    private void micPermissionCallback(PluginCall call) {
+        boolean granted = ContextCompat.checkSelfPermission(getContext(), Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED
+                || getPermissionState("mic") == PermissionState.GRANTED;
+        JSObject ret = new JSObject();
+        ret.put("granted", granted);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void startNativeSpeechInput(PluginCall call) {
+        try {
+            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
+            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "请说出一句记账，如：菜市场买排骨68元");
+            if (intent.resolveActivity(getContext().getPackageManager()) == null) {
+                call.reject("NO_SPEECH_SERVICE");
+                return;
+            }
+            startActivityForResult(call, intent, "nativeSpeechCallback");
+        } catch (Exception e) {
+            call.reject("NO_SPEECH_SERVICE");
+        }
+    }
+
+    @ActivityCallback
+    private void nativeSpeechCallback(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        String text = "";
+        if (result != null && result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+            ArrayList<String> matches = result.getData().getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+            if (matches != null && !matches.isEmpty() && matches.get(0) != null) {
+                text = matches.get(0).trim();
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("text", text);
+        ret.put("cancelled", result == null || result.getResultCode() != Activity.RESULT_OK);
         call.resolve(ret);
     }
 

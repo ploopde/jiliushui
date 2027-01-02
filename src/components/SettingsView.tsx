@@ -736,7 +736,7 @@ export function SettingsView({
                   </span>
                   <div className="min-w-0">
                     <p className="text-[13px] font-bold text-[#153175] truncate">家庭账户净资产</p>
-                    <p className="text-[11px] text-[#3F5888] truncate mt-0.5">银行卡/微信/支付宝</p>
+                    <p className="text-[11px] text-[#3F5888] truncate mt-0.5">卡/微信/现金/借贷</p>
                   </div>
                 </button>
               )}

@@ -63,6 +63,8 @@ interface AutoCapturePluginInterface {
   openNotificationSettings(): Promise<void>;
   openAppDetailsSettings(): Promise<void>;
   requestSmsPermission(): Promise<{ granted: boolean }>;
+  requestMicPermission(): Promise<{ granted: boolean }>;
+  startNativeSpeechInput(): Promise<{ text?: string; cancelled?: boolean }>;
   syncCapturedEvents(): Promise<{ events: CapturedRawEvent[] }>;
   clearQueue(): Promise<void>;
   getPendingShortcut(): Promise<{ action: string }>;
@@ -212,6 +214,34 @@ export async function requestAndroidSmsPermission(): Promise<boolean> {
     return Boolean(res?.granted);
   } catch {
     return false;
+  }
+}
+
+export async function requestAndroidMicPermission(): Promise<boolean> {
+  if (!isNativeAndroid()) return false;
+  try {
+    const res = await NativeAutoCapture.requestMicPermission();
+    return Boolean(res?.granted);
+  } catch {
+    return false;
+  }
+}
+
+export async function startAndroidNativeSpeech(): Promise<{
+  supported: boolean;
+  text: string;
+  cancelled?: boolean;
+}> {
+  if (!isNativeAndroid()) return { supported: false, text: '' };
+  try {
+    const res = await NativeAutoCapture.startNativeSpeechInput();
+    return {
+      supported: true,
+      text: String(res?.text || '').trim(),
+      cancelled: Boolean(res?.cancelled),
+    };
+  } catch {
+    return { supported: false, text: '' };
   }
 }
 

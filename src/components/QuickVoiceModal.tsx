@@ -1,7 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Mic, MicOff, Sparkles, SquarePen, X } from 'lucide-react';
+import { AlertCircle, Check, Mic, MicOff, Settings, Sparkles, SquarePen, X } from 'lucide-react';
 import { parseVoiceSentence, VoiceParsedResult } from '../lib/voiceParser';
 import { formatMoney } from '../lib/format';
+import {
+  isNativeAndroid,
+  openAndroidAppDetailsSettings,
+  requestAndroidMicPermission,
+  startAndroidNativeSpeech,
+} from '../lib/autoCaptureBridge';
 import { EntryDraftPrefill } from './LedgerEntrySheet';
 
 interface QuickVoiceModalProps {
@@ -40,6 +46,8 @@ function getSpeechCtor(): (new () => SpeechRecLike) | null {
   return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }
 
+type MicGuideState = 'none' | 'android-denied' | 'android-service' | 'web-denied';
+
 export const QuickVoiceModal: React.FC<QuickVoiceModalProps> = ({
   open,
   onClose,
@@ -50,8 +58,11 @@ export const QuickVoiceModal: React.FC<QuickVoiceModalProps> = ({
 }) => {
   const [text, setText] = useState('');
   const [listening, setListening] = useState(false);
+  const [micGuide, setMicGuide] = useState<MicGuideState>('none');
   const recRef = useRef<SpeechRecLike | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const supported = useMemo(() => Boolean(getSpeechCtor()), []);
+  const isAndroid = useMemo(() => isNativeAndroid(), []);
 
   useEffect(() => {
     if (!open) {
@@ -61,6 +72,7 @@ export const QuickVoiceModal: React.FC<QuickVoiceModalProps> = ({
         // ignore
       }
       setListening(false);
+      setMicGuide('none');
     }
   }, [open]);
 
@@ -68,7 +80,17 @@ export const QuickVoiceModal: React.FC<QuickVoiceModalProps> = ({
 
   if (!open) return null;
 
-  const toggleMic = () => {
+  const tryAndroidNativeFallback = async (): Promise<boolean> => {
+    const res = await startAndroidNativeSpeech();
+    if (!res.supported) return false;
+    if (res.text) {
+      setText((prev) => (prev.trim() ? `${prev.trim()}，${res.text}` : res.text));
+      setMicGuide('none');
+    }
+    return true;
+  };
+
+  const toggleMic = async () => {
     if (listening) {
       try {
         recRef.current?.stop();
@@ -78,11 +100,35 @@ export const QuickVoiceModal: React.FC<QuickVoiceModalProps> = ({
       setListening(false);
       return;
     }
+
+    setMicGuide('none');
+
+    // On Android APK, explicitly trigger the native runtime microphone permission dialog first
+    if (isAndroid) {
+      const granted = await requestAndroidMicPermission();
+      if (!granted) {
+        setMicGuide('android-denied');
+        onToast('需要先在系统设置中允许“麦克风”权限');
+        return;
+      }
+    }
+
     const Ctor = getSpeechCtor();
     if (!Ctor) {
-      onToast('当前浏览器/手机内核不支持直接语音识别，可直接点键盘麦克风或打字输入');
+      if (isAndroid) {
+        const usedNative = await tryAndroidNativeFallback();
+        if (!usedNative) {
+          setMicGuide('android-service');
+          textareaRef.current?.focus();
+        }
+        return;
+      }
+      setMicGuide('web-denied');
+      textareaRef.current?.focus();
+      onToast('当前环境不支持网页直连录音，可直接点键盘小话筒或打字');
       return;
     }
+
     try {
       const rec = new Ctor();
       rec.lang = 'zh-CN';
@@ -96,11 +142,26 @@ export const QuickVoiceModal: React.FC<QuickVoiceModalProps> = ({
         }
         if (chunks.length > 0) setText(chunks.join(''));
       };
-      rec.onerror = (ev) => {
+      rec.onerror = async (ev) => {
         setListening(false);
-        if (ev.error === 'not-allowed') onToast('请先允许麦克风权限后再试');
-        else if (ev.error !== 'no-speech' && ev.error !== 'aborted') {
-          onToast('语音识别暂不可用，请用手机输入法语音或直接打字');
+        const errCode = ev.error || '';
+        if (isAndroid && (errCode === 'not-allowed' || errCode === 'service-not-allowed' || errCode === 'audio-capture')) {
+          const usedNative = await tryAndroidNativeFallback();
+          if (!usedNative) {
+            setMicGuide(errCode === 'not-allowed' ? 'android-denied' : 'android-service');
+          }
+          return;
+        }
+        if (errCode === 'not-allowed') {
+          setMicGuide('web-denied');
+          onToast('麦克风权限未开启，请看上方一键指引');
+        } else if (errCode !== 'no-speech' && errCode !== 'aborted') {
+          if (isAndroid) {
+            const usedNative = await tryAndroidNativeFallback();
+            if (!usedNative) setMicGuide('android-service');
+          } else {
+            onToast('语音识别暂不可用，请用手机输入法语音或直接打字');
+          }
         }
       };
       rec.onend = () => setListening(false);
@@ -109,7 +170,19 @@ export const QuickVoiceModal: React.FC<QuickVoiceModalProps> = ({
       setListening(true);
     } catch {
       setListening(false);
-      onToast('启动麦克风失败，请直接使用输入法语音或打字');
+      if (isAndroid) {
+        const usedNative = await tryAndroidNativeFallback();
+        if (!usedNative) setMicGuide('android-service');
+      } else {
+        setMicGuide('web-denied');
+      }
+    }
+  };
+
+  const handleOpenAndroidPerms = async () => {
+    const opened = await openAndroidAppDetailsSettings();
+    if (!opened) {
+      onToast('请在手机“设置 → 应用管理 → 家流水 → 权限”里开启“麦克风”');
     }
   };
 
@@ -158,33 +231,34 @@ export const QuickVoiceModal: React.FC<QuickVoiceModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#EFF4F1] text-[#4C5F56]"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#EFF4F1] text-[#4C5F56] cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="space-y-3.5 p-4 pb-6">
+        <div className="space-y-3.5 p-4 pb-6 max-h-[80vh] overflow-y-auto">
           <div className="rounded-2xl border border-[#CBD8D1] bg-white p-3.5 shadow-xs">
             <textarea
+              ref={textareaRef}
               value={text}
               onChange={(e) => setText(e.target.value)}
               rows={3}
               placeholder="例如：昨天菜市场买排骨68元，或：今天收到讲课费一千二"
               className="w-full resize-none bg-transparent text-[15px] leading-relaxed text-[#1A2B23] outline-none placeholder:text-[#96A59D]"
             />
-            <div className="mt-2 flex items-center justify-between border-t border-[#E6ECE8] pt-2.5">
+            <div className="mt-2 flex items-center justify-between border-t border-[#E6ECE8] pt-2.5 gap-2">
               <span className="text-[11px] text-[#667870]">
                 {listening
                   ? '正在聆听，请说一句话…'
-                  : supported
+                  : supported || isAndroid
                   ? '点右侧按钮说话，或用键盘语音'
                   : '可用手机输入法麦克风直接转文字'}
               </span>
               <button
                 type="button"
                 onClick={toggleMic}
-                className={`flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[12px] font-semibold transition ${
+                className={`flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[12px] font-semibold transition shrink-0 cursor-pointer ${
                   listening
                     ? 'animate-pulse bg-[#D93829] text-white'
                     : 'bg-[#15805D] text-white hover:bg-[#116A4C]'
@@ -196,6 +270,59 @@ export const QuickVoiceModal: React.FC<QuickVoiceModalProps> = ({
             </div>
           </div>
 
+          {/* Inline 1-tap microphone permission guidance when blocked or unavailable */}
+          {micGuide !== 'none' && (
+            <div className="rounded-2xl border border-[#E7CFA2] bg-[#FFF8EB] p-3.5 space-y-2.5">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="h-4 w-4 text-[#B45309] shrink-0 mt-0.5" />
+                <div className="text-xs text-[#7C4408] space-y-1 leading-relaxed">
+                  {micGuide === 'android-denied' ? (
+                    <>
+                      <p className="font-bold">麦克风权限未打开，按下面 2 步一步到位开启：</p>
+                      <p>
+                        点下方按钮直接进入本应用设置 → 点 <strong>「权限」</strong> → 点{' '}
+                        <strong>「麦克风」</strong> → 选 <strong>「仅使用期间允许」</strong>。
+                      </p>
+                    </>
+                  ) : micGuide === 'android-service' ? (
+                    <>
+                      <p className="font-bold">当前手机系统未启用应用内语音识别引擎</p>
+                      <p>
+                        也可点上面输入框弹出键盘，直接按<strong>输入法上的小话筒🎤按键</strong>说话转文字（同样离线识别记账）；或者检查一下应用“麦克风”权限是否已开。
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="font-bold">浏览器未开启麦克风权限</p>
+                      <p>
+                        请点浏览器网址栏左侧的<strong>权限/锁图标</strong>，把「麦克风」改成「允许」后重试；在手机上也可直接点输入框，用输入法小话筒🎤语音输入。
+                      </p>
+                    </>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {isAndroid && (
+                  <button
+                    type="button"
+                    onClick={handleOpenAndroidPerms}
+                    className="flex-1 min-h-[36px] px-3 rounded-xl bg-[#B45309] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                    一键直达权限设置
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={toggleMic}
+                  className="min-h-[36px] px-3.5 rounded-xl border border-[#DEC18C] bg-white text-[#7C4408] text-xs font-semibold cursor-pointer"
+                >
+                  已开启，再试一次
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Example chips */}
           <div className="flex flex-wrap gap-1.5">
             {EXAMPLE_SENTENCES.map((ex) => (
@@ -203,7 +330,7 @@ export const QuickVoiceModal: React.FC<QuickVoiceModalProps> = ({
                 key={ex}
                 type="button"
                 onClick={() => setText(ex)}
-                className="rounded-xl border border-[#CDD9D2] bg-white px-2.5 py-1.5 text-[11px] text-[#43564D] hover:border-[#15805D] hover:text-[#15805D]"
+                className="rounded-xl border border-[#CDD9D2] bg-white px-2.5 py-1.5 text-[11px] text-[#43564D] hover:border-[#15805D] hover:text-[#15805D] cursor-pointer"
               >
                 {ex}
               </button>
@@ -258,7 +385,7 @@ export const QuickVoiceModal: React.FC<QuickVoiceModalProps> = ({
               type="button"
               onClick={handlePrefill}
               disabled={!parsed}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#B5CAC0] bg-white py-3 text-[13px] font-semibold text-[#1A2B23] disabled:opacity-45"
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#B5CAC0] bg-white py-3 text-[13px] font-semibold text-[#1A2B23] disabled:opacity-45 cursor-pointer"
             >
               <SquarePen className="h-4 w-4" />
               填入修改
@@ -267,7 +394,7 @@ export const QuickVoiceModal: React.FC<QuickVoiceModalProps> = ({
               type="button"
               onClick={handleDirectSave}
               disabled={!parsed}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#15805D] py-3 text-[13px] font-semibold text-white hover:bg-[#116A4C] disabled:opacity-45"
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#15805D] py-3 text-[13px] font-semibold text-white hover:bg-[#116A4C] disabled:opacity-45 cursor-pointer"
             >
               <Check className="h-4 w-4" />
               直接入账
