@@ -16,10 +16,10 @@ interface QuickVoiceModalProps {
 }
 
 const EXAMPLE_SENTENCES = [
-  '买羊肉8斤，452块3毛4',
-  '早上买菜35元。买水果20块。打车15块5。',
+  '买青菜2斤8毛6，豆腐两块半',
+  '买羊肉8斤。452块3毛4',
+  '昨天买菜35元。买水果20块。打车15块5。',
   '今天收到武警研究院讲课费两百元',
-  '早饭12块午饭35块晚饭48块',
 ];
 
 export const QuickVoiceModal: React.FC<QuickVoiceModalProps> = ({
@@ -351,7 +351,7 @@ export const QuickVoiceModal: React.FC<QuickVoiceModalProps> = ({
             </div>
           ) : text.trim() ? (
             <div className="rounded-xl border border-[#E6D5B8] bg-[#FFF8EB] px-3 py-2 text-[12px] text-[#8F5B10]">
-              还没识别到金额，请带上数字或中文金额（如“68元”“两百五”“一千二”）。
+              还没识别到金额，请带上数字或中文金额（如“68元”“8毛6”“两块半”“5分钱”“两百五”）。
             </div>
           ) : null}
 

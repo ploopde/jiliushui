@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.8.6';
-export const APP_VERSION_CODE = 10806;
-export const APP_SEMVER = '1.8.6';
+export const APP_VERSION = 'v1.8.7';
+export const APP_VERSION_CODE = 10807;
+export const APP_SEMVER = '1.8.7';
 export const APP_BUILD_DATE = '2027-01-02';
 
 export interface VersionEntry {
@@ -11,6 +11,16 @@ export interface VersionEntry {
 }
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.8.7',
+    date: '2027-01-02',
+    title: '语音记账精准识别角、分及中国方言单位，新增“使用手册”并统一登录页名称',
+    notes: [
+      '修复“买青菜2斤8毛6”等纯角分金额拆分成 8 元和 6 元的 bug，全面支持角、分与各地方言口语（毛/角/角子/毫/毫子、分/分钱/仙、元/块/蚊/箍、两块半/3毛半/半块/10块零5分）',
+      '在“我的 → 关怀与帮助”新增可搜索、分章节、可直达设置的【使用手册】，涵盖首页记账、语音方言加总、自动抓账与短信权限、家底借贷、密码恢复码与免密切换、换机备份与常见疑问',
+      '将密码登录页及选择登录方式页上的默认“我的小家”统一改为“家流水”',
+    ],
+  },
   {
     version: 'v1.8.6',
     date: '2027-01-02',

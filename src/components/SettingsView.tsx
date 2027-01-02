@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   BellRing,
+  BookOpen,
   Brain,
   Check,
   ChevronLeft,
@@ -73,9 +74,11 @@ import { setAndroidNotifyQuickJump } from '../lib/autoCaptureBridge';
 import { APP_BUILD_DATE, APP_VERSION, VERSION_HISTORY } from '../version';
 import { HuaweiInstallCard } from './HuaweiInstallGuide';
 import { PhoneKeepAliveGuide } from './PhoneKeepAliveGuide';
+import { UserManualView } from './UserManualView';
 
 export type SettingsSection =
   | 'hub'
+  | 'manual'
   | 'recurring'
   | 'ledger'
   | 'categories'
@@ -598,6 +601,7 @@ export function SettingsView({
   const activeRecurringCount = recurring.filter((r) => r.active).length;
 
   const sectionTitleMap: Record<Exclude<SettingsSection, 'hub'>, string> = {
+    manual: '使用手册',
     recurring: '固定账单（每月自动入账）',
     ledger: '账本、成员与预算',
     categories: '分类、模板与智能记忆',
@@ -677,6 +681,14 @@ export function SettingsView({
     {
       groupTitle: '关怀与帮助',
       items: [
+        {
+          key: 'manual',
+          title: '使用手册',
+          subtitle: '语音角分方言、自动抓账、家底、密码与备份全指南',
+          badge: '新手必看',
+          icon: BookOpen,
+          iconStyle: 'bg-[#E3F3EA] text-[#146546] border border-[#96C3AE]',
+        },
         {
           key: 'display',
           title: '显示与字号关怀',
@@ -1864,6 +1876,15 @@ export function SettingsView({
         )}
       </section>
         </div>
+      )}
+
+      {/* === SUB-PAGE: DETAILED USER MANUAL === */}
+      {section === 'manual' && (
+        <UserManualView
+          onJumpSection={(target) => openSection(target)}
+          onOpenAccounts={onOpenAccounts}
+          onOpenGoals={onOpenGoals}
+        />
       )}
 
       {/* === SUB-PAGE: PHONE KEEP-ALIVE GUIDE === */}
