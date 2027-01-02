@@ -259,9 +259,9 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({
             <img src="/app-icon.png" alt="家流水" className="h-full w-full rounded-xl object-cover" />
           </div>
           <div>
-            <p className="text-[11px] font-semibold tracking-wider text-[#15805D]">家流水 · 欢迎回来</p>
+            <p className="text-[11px] font-semibold tracking-wider text-[#15805D]">家庭离线记账 · 欢迎回来</p>
             <h1 className="mt-1 text-lg font-bold text-[#1A2B23]">
-              {householdName || '我的小家'} · 选择登录方式
+              {!householdName || householdName === '我的小家' ? '家流水' : householdName} · 选择登录方式
             </h1>
             <p className="mt-1 text-xs text-[#5E7067] leading-relaxed">
               当前为免密模式，点一下即可继续记账；如需保护隐私，也可设置 4 位数字密码。
@@ -391,7 +391,7 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({
           <img src="/app-icon.png" alt="家流水" className="h-full w-full rounded-xl object-cover" />
         </div>
         <h1 className="mt-3 text-lg font-bold text-[#1A2B23]">
-          {householdName || '家流水'}
+          {!householdName || householdName === '我的小家' ? '家流水' : householdName}
           {isLoggedOut ? ' · 密码登录' : '已锁定'}
         </h1>
         <p className="mt-1 text-xs text-[#5E7067]">

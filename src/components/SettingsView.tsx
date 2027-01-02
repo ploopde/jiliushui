@@ -233,7 +233,7 @@ export function SettingsView({
     try {
       const budget = Number(monthlyBudget);
       await onUpdateSettings({
-        householdName: householdName.trim().slice(0, 40) || '我的小家',
+        householdName: householdName.trim().slice(0, 40) || '家流水',
         monthlyBudget: Number.isFinite(budget) && budget >= 0 ? Math.min(budget, 100000000) : 0,
       });
       flash('已保存家庭基本信息与预算');

@@ -66,7 +66,7 @@ export function createDefaultLocalSettings(): HouseholdSettings {
   return {
     ownerId: 'local_device',
     familyType: preset.value,
-    householdName: '我的小家',
+    householdName: '家流水',
     monthlyBudget: 8000,
     largeText: false,
     hideAmounts: false,
