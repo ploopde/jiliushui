@@ -4,6 +4,8 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  ComposedChart,
+  Line,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -11,7 +13,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Download, Printer, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Download, Printer, RefreshCw, Wallet } from 'lucide-react';
 import {
   HouseholdSettings,
   PeriodSummaryRecord,
@@ -22,6 +24,8 @@ import {
 import { FAMILY_TYPE_OPTIONS } from '../constants';
 import { exportTransactionsToCsv, formatMoney, getPeriodRange } from '../lib/format';
 import { buildLocalPeriodSummary } from '../lib/localParser';
+import { isExcludedFromHouseholdStats } from '../lib/categories';
+import { extractCounterpartyFromNote } from '../lib/counterpartyMemory';
 import { CategoryIcon, getCategoryColor } from './CategoryIcon';
 
 interface AnalyticsViewProps {
@@ -29,6 +33,7 @@ interface AnalyticsViewProps {
   summaries: PeriodSummaryRecord[];
   settings: HouseholdSettings;
   localMode?: boolean;
+  onOpenAccounts?: () => void;
   onSaveSummary: (payload: {
     periodKey: string;
     periodType: SummaryPeriodType;
@@ -39,17 +44,38 @@ interface AnalyticsViewProps {
   }) => Promise<void>;
 }
 
+function shiftYearInIso(iso: string, deltaYears: number): string {
+  const y = Number(iso.slice(0, 4)) + deltaYears;
+  return `${y}${iso.slice(4)}`;
+}
+
+function getLast12Months(endYear: number, endMonth: number): Array<{ key: string; label: string }> {
+  const out: Array<{ key: string; label: string }> = [];
+  for (let i = 11; i >= 0; i--) {
+    const dt = new Date(endYear, endMonth - 1 - i, 1);
+    const y = dt.getFullYear();
+    const m = dt.getMonth() + 1;
+    out.push({
+      key: `${y}-${String(m).padStart(2, '0')}`,
+      label: m === 1 || i === 11 ? `${String(y).slice(2)}/${m}月` : `${m}月`,
+    });
+  }
+  return out;
+}
+
 export function AnalyticsView({
   transactions,
   summaries,
   settings,
   localMode = false,
+  onOpenAccounts,
   onSaveSummary,
 }: AnalyticsViewProps) {
   const now = new Date();
   const [periodType, setPeriodType] = useState<PeriodType>('quarter');
   const [year, setYear] = useState<number>(now.getFullYear());
   const [subIndex, setSubIndex] = useState<number>(() => Math.floor(now.getMonth() / 3) + 1);
+  const [excludePassThrough, setExcludePassThrough] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState('');
 
@@ -76,17 +102,36 @@ export function AnalyticsView({
     [periodType, year, subIndex]
   );
 
+  const effectiveTransactions = useMemo(
+    () => (excludePassThrough ? transactions.filter((t) => !isExcludedFromHouseholdStats(t)) : transactions),
+    [transactions, excludePassThrough]
+  );
+
+  const excludedCount = useMemo(
+    () =>
+      transactions.filter(
+        (t) => t.date >= range.start && t.date <= range.end && isExcludedFromHouseholdStats(t)
+      ).length,
+    [transactions, range]
+  );
+
   const stats = useMemo(() => {
-    const curRows = transactions.filter((t) => t.date >= range.start && t.date <= range.end);
-    const prevRows = transactions.filter((t) => t.date >= range.prevStart && t.date <= range.prevEnd);
+    const curRows = effectiveTransactions.filter((t) => t.date >= range.start && t.date <= range.end);
+    const prevRows = effectiveTransactions.filter((t) => t.date >= range.prevStart && t.date <= range.prevEnd);
+    const yoyStart = shiftYearInIso(range.start, -1);
+    const yoyEnd = shiftYearInIso(range.end, -1);
+    const yoyRows = effectiveTransactions.filter((t) => t.date >= yoyStart && t.date <= yoyEnd);
 
     let income = 0;
     let expense = 0;
     let publicExp = 0;
     const expCatMap = new Map<string, number>();
     const incCatMap = new Map<string, number>();
+    const expCpMap = new Map<string, number>();
+    const incCpMap = new Map<string, number>();
     const memberMap = new Map<string, number>();
     const monthBucket = new Map<number, { income: number; expense: number }>();
+    const expenseItems: TransactionRecord[] = [];
 
     for (const m of range.months) {
       monthBucket.set(m, { income: 0, expense: 0 });
@@ -95,16 +140,20 @@ export function AnalyticsView({
     for (const t of curRows) {
       const mNum = Number(t.date.slice(5, 7));
       const b = monthBucket.get(mNum) || { income: 0, expense: 0 };
+      const cp = extractCounterpartyFromNote(t.note);
       if (t.type === 'income') {
         income += t.amount;
         b.income += t.amount;
         incCatMap.set(t.category, (incCatMap.get(t.category) || 0) + t.amount);
+        if (cp) incCpMap.set(cp, (incCpMap.get(cp) || 0) + t.amount);
       } else {
         expense += t.amount;
         b.expense += t.amount;
+        expenseItems.push(t);
         if (t.scope === 'public') publicExp += t.amount;
         expCatMap.set(t.category, (expCatMap.get(t.category) || 0) + t.amount);
         memberMap.set(t.member, (memberMap.get(t.member) || 0) + t.amount);
+        if (cp) expCpMap.set(cp, (expCpMap.get(cp) || 0) + t.amount);
       }
       monthBucket.set(mNum, b);
     }
@@ -114,6 +163,13 @@ export function AnalyticsView({
     for (const t of prevRows) {
       if (t.type === 'income') prevIncome += t.amount;
       else prevExpense += t.amount;
+    }
+
+    let yoyIncome = 0;
+    let yoyExpense = 0;
+    for (const t of yoyRows) {
+      if (t.type === 'income') yoyIncome += t.amount;
+      else yoyExpense += t.amount;
     }
 
     const toSortedList = (map: Map<string, number>, total: number) =>
@@ -134,6 +190,36 @@ export function AnalyticsView({
       };
     });
 
+    // 12-month rolling trend ending at the latest month of the selected period
+    const endMonth = range.months[range.months.length - 1] || now.getMonth() + 1;
+    const months12 = getLast12Months(year, endMonth);
+    const bucket12 = new Map<string, { income: number; expense: number }>();
+    for (const mk of months12) bucket12.set(mk.key, { income: 0, expense: 0 });
+    for (const t of effectiveTransactions) {
+      const mk = t.date.slice(0, 7);
+      const b = bucket12.get(mk);
+      if (!b) continue;
+      if (t.type === 'income') b.income += t.amount;
+      else b.expense += t.amount;
+    }
+    const trend12Series = months12.map((mk) => {
+      const b = bucket12.get(mk.key) || { income: 0, expense: 0 };
+      return {
+        label: mk.label,
+        收入: Math.round(b.income * 100) / 100,
+        支出: Math.round(b.expense * 100) / 100,
+        净结余: Math.round((b.income - b.expense) * 100) / 100,
+      };
+    });
+
+    // Top-3 large expense anomalies (>= 2x average and >= 200 yuan)
+    const avgExpense = expenseItems.length > 0 ? expense / expenseItems.length : 0;
+    const anomalyThreshold = Math.max(200, avgExpense * 2);
+    const anomalies = expenseItems
+      .filter((t) => t.amount >= anomalyThreshold)
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 3);
+
     const notableNotes = curRows
       .filter((t) => t.note.trim().length > 0)
       .sort((a, b) => b.amount - a.amount)
@@ -148,14 +234,21 @@ export function AnalyticsView({
       savingsRate: income > 0 ? ((income - expense) / income) * 100 : 0,
       prevIncome,
       prevExpense,
+      yoyIncome,
+      yoyExpense,
       publicExp,
       expCats: toSortedList(expCatMap, expense),
       incCats: toSortedList(incCatMap, income),
+      expCounterparties: toSortedList(expCpMap, expense).slice(0, 6),
+      incCounterparties: toSortedList(incCpMap, income).slice(0, 6),
       members: toSortedList(memberMap, expense),
       monthlySeries,
+      trend12Series,
+      avgExpense,
+      anomalies,
       notableNotes,
     };
-  }, [transactions, range]);
+  }, [effectiveTransactions, range, year, now]);
 
   const savedSummary = useMemo(
     () => summaries.find((s) => s.periodKey === range.periodKey) || null,
@@ -226,17 +319,17 @@ export function AnalyticsView({
     }
   };
 
-  const deltaLabel = (cur: number, prev: number) => {
-    if (prev <= 0) return '上期无记录';
+  const deltaLabel = (cur: number, prev: number, prefix = '环比') => {
+    if (prev <= 0) return `${prefix}暂无`;
     const pct = Math.round(((cur - prev) / prev) * 100);
-    if (pct === 0) return '与上期持平';
-    return `${pct > 0 ? '较上期 +' : '较上期 '}${pct}%`;
+    if (pct === 0) return `${prefix}持平`;
+    return `${prefix} ${pct > 0 ? '↑+' : '↓'}${pct}%`;
   };
 
   const donutData = stats.expCats.slice(0, 6);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Period Selector */}
       <section className="card-elevated rounded-2xl p-4 sm:p-5 space-y-3.5 no-print">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -277,6 +370,16 @@ export function AnalyticsView({
                 </option>
               ))}
             </select>
+            {onOpenAccounts && (
+              <button
+                type="button"
+                onClick={onOpenAccounts}
+                className="min-h-[38px] px-3 rounded-xl border border-[#BBD3C7] bg-[#EFF7F3] text-xs font-semibold text-[#146546] flex items-center gap-1 whitespace-nowrap cursor-pointer"
+              >
+                <Wallet className="w-3.5 h-3.5" />
+                净资产
+              </button>
+            )}
             <button
               type="button"
               onClick={() => exportTransactionsToCsv(stats.rows, `家流水-${range.periodKey}.csv`)}
@@ -356,23 +459,50 @@ export function AnalyticsView({
             ))}
           </div>
         )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#EDF1EC]">
+          <label className="inline-flex items-center gap-2 text-xs text-[#44564E] cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={excludePassThrough}
+              onChange={(e) => setExcludePassThrough(e.target.checked)}
+              className="h-4 w-4 rounded accent-[#15805D]"
+            />
+            <span>剔除已报销 / 已退款 / 借出过账</span>
+          </label>
+          {excludedCount > 0 && (
+            <span className="text-[11px] font-medium text-[#B45309] tabular-nums">
+              {excludePassThrough ? `已剔除 ${excludedCount} 笔` : `当前包含 ${excludedCount} 笔`}
+            </span>
+          )}
+        </div>
       </section>
 
-      {/* 2x2 KPI strip */}
+      {/* 2x2 KPI strip with MoM + YoY deltas */}
       <section className="grid grid-cols-2 gap-3">
         <div className="card-elevated rounded-2xl p-4 sm:p-5">
           <p className="text-xs text-[#5F6C66]">{range.label}收入</p>
           <p className="mt-1.5 text-xl sm:text-2xl font-bold tabular-nums text-[#1B6B50] truncate">
             {formatMoney(stats.income, settings.hideAmounts)}
           </p>
-          <p className="mt-1 text-xs text-[#5F6C66] tabular-nums">{deltaLabel(stats.income, stats.prevIncome)}</p>
+          <p className="mt-1 text-[11px] text-[#5F6C66] tabular-nums">
+            {deltaLabel(stats.income, stats.prevIncome, '环比')}
+          </p>
+          <p className="text-[11px] text-[#788880] tabular-nums">
+            {deltaLabel(stats.income, stats.yoyIncome, '同比')}
+          </p>
         </div>
         <div className="card-elevated rounded-2xl p-4 sm:p-5">
           <p className="text-xs text-[#5F6C66]">{range.label}支出</p>
           <p className="mt-1.5 text-xl sm:text-2xl font-bold tabular-nums text-[#16211C] truncate">
             {formatMoney(stats.expense, settings.hideAmounts)}
           </p>
-          <p className="mt-1 text-xs text-[#5F6C66] tabular-nums">{deltaLabel(stats.expense, stats.prevExpense)}</p>
+          <p className="mt-1 text-[11px] text-[#5F6C66] tabular-nums">
+            {deltaLabel(stats.expense, stats.prevExpense, '环比')}
+          </p>
+          <p className="text-[11px] text-[#788880] tabular-nums">
+            {deltaLabel(stats.expense, stats.yoyExpense, '同比')}
+          </p>
         </div>
         <div className="card-elevated rounded-2xl p-4 sm:p-5">
           <p className="text-xs text-[#5F6C66]">期间净结余</p>
@@ -657,6 +787,139 @@ export function AnalyticsView({
           </section>
         </div>
       </div>
+
+      {/* 12-Month Rolling Trend (Bar + Net Balance Line) */}
+      <section className="card-elevated rounded-2xl p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 className="text-base font-semibold text-[#16211C]">近 12 个月收支与净结余趋势</h2>
+            <p className="text-[11px] text-[#667870] mt-0.5">跨月跨年一眼看清家庭存钱节奏</p>
+          </div>
+          <div className="flex items-center gap-3 text-[11px] text-[#5F6C66]">
+            <span className="flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-xs bg-[#1B6B50]" />
+              收入
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-xs bg-[#E08A2E]" />
+              支出
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-3 h-0.5 bg-[#2563EB]" />
+              净结余
+            </span>
+          </div>
+        </div>
+        <div className="w-full h-60">
+          <ResponsiveContainer width="100%" height="100%">
+            <ComposedChart data={stats.trend12Series} margin={{ top: 8, right: 6, left: -14, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#EEF1EC" vertical={false} />
+              <XAxis
+                dataKey="label"
+                tick={{ fill: '#5F6C66', fontSize: 10 }}
+                axisLine={false}
+                tickLine={false}
+                interval={1}
+              />
+              <YAxis
+                tick={{ fill: '#5F6C66', fontSize: 10 }}
+                axisLine={false}
+                tickLine={false}
+                tickFormatter={(v) =>
+                  settings.hideAmounts ? '*' : `${Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`
+                }
+              />
+              <Tooltip
+                formatter={(value: unknown) =>
+                  settings.hideAmounts ? '¥ ****' : `¥${Number(value).toLocaleString('zh-CN')}`
+                }
+                contentStyle={{
+                  borderRadius: '12px',
+                  border: '1px solid #E6EAE4',
+                  fontSize: '12px',
+                }}
+              />
+              <Bar dataKey="收入" fill="#1B6B50" radius={[4, 4, 0, 0]} maxBarSize={16} />
+              <Bar dataKey="支出" fill="#E08A2E" radius={[4, 4, 0, 0]} maxBarSize={16} />
+              <Line
+                type="monotone"
+                dataKey="净结余"
+                stroke="#2563EB"
+                strokeWidth={2}
+                dot={{ r: 2.5, fill: '#2563EB' }}
+              />
+            </ComposedChart>
+          </ResponsiveContainer>
+        </div>
+      </section>
+
+      {/* Top Counterparties extracted from notes */}
+      {(stats.incCounterparties.length > 0 || stats.expCounterparties.length > 0) && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {stats.incCounterparties.length > 0 && (
+            <section className="card-elevated rounded-2xl p-4 sm:p-5">
+              <h2 className="text-sm font-semibold text-[#16211C] mb-2.5">主要转入对方单位</h2>
+              <div className="divide-y divide-[#F0F3EE]">
+                {stats.incCounterparties.map((cp) => (
+                  <div key={cp.name} className="py-2 flex items-center justify-between gap-2 text-xs">
+                    <span className="truncate text-[#25362E] font-medium">{cp.name}</span>
+                    <span className="tabular-nums font-semibold text-[#15805D] whitespace-nowrap">
+                      +{formatMoney(cp.value, settings.hideAmounts)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+          {stats.expCounterparties.length > 0 && (
+            <section className="card-elevated rounded-2xl p-4 sm:p-5">
+              <h2 className="text-sm font-semibold text-[#16211C] mb-2.5">主要转出对方单位</h2>
+              <div className="divide-y divide-[#F0F3EE]">
+                {stats.expCounterparties.map((cp) => (
+                  <div key={cp.name} className="py-2 flex items-center justify-between gap-2 text-xs">
+                    <span className="truncate text-[#25362E] font-medium">{cp.name}</span>
+                    <span className="tabular-nums font-semibold text-[#16211C] whitespace-nowrap">
+                      -{formatMoney(cp.value, settings.hideAmounts)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {/* Large Expense Anomaly Alerts (Top 3) */}
+      {stats.anomalies.length > 0 && (
+        <section className="rounded-2xl border border-[#F3D7A6] bg-[#FFF9ED] p-4 sm:p-5">
+          <div className="flex items-center gap-2 mb-2.5">
+            <AlertTriangle className="w-4 h-4 text-[#B45309] shrink-0" />
+            <h2 className="text-sm font-bold text-[#7C4408]">本期大额异常单笔提醒</h2>
+          </div>
+          <p className="text-[11px] text-[#8F5B10] mb-2">
+            以下支出明显高于本期单笔均值（¥{formatMoney(stats.avgExpense, settings.hideAmounts)}）
+          </p>
+          <div className="space-y-2">
+            {stats.anomalies.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-2 rounded-xl border border-[#EEDBB8] bg-white px-3 py-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="font-semibold text-[#1A2B23] truncate">{item.category}</p>
+                  <p className="text-[11px] text-[#6B7A72] truncate">
+                    {item.date}
+                    {item.note ? ` · ${item.note}` : ''}
+                  </p>
+                </div>
+                <span className="text-sm font-bold tabular-nums text-[#C2410C] whitespace-nowrap">
+                  -{formatMoney(item.amount, settings.hideAmounts)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

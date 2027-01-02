@@ -14,6 +14,13 @@ export type EntrySource =
 export type PendingStatus = 'pending' | 'confirmed' | 'ignored';
 export type PeriodType = 'month' | 'quarter' | 'half' | 'year';
 export type SummaryPeriodType = 'quarter' | 'half' | 'year';
+export type ReimburseStatus =
+  | 'none'
+  | 'reimburse_pending'
+  | 'reimburse_done'
+  | 'refunded'
+  | 'lent_pending'
+  | 'lent_done';
 
 export interface HouseholdSettings {
   ownerId: string;
@@ -25,6 +32,10 @@ export interface HouseholdSettings {
   members: string[];
   ledgers: string[];
   demoSeeded: boolean;
+  customExpenseCategories?: string[];
+  customIncomeCategories?: string[];
+  hiddenCategories?: string[];
+  noteTemplates?: string[];
 }
 
 export interface TransactionRecord {
@@ -40,6 +51,8 @@ export interface TransactionRecord {
   ledger: string;
   source: EntrySource;
   note: string;
+  reimburseStatus?: ReimburseStatus;
+  reimbursedAmount?: number;
 }
 
 export interface PendingItemRecord {

@@ -23,28 +23,44 @@ for (const file of fs.readdirSync(pluginSrcDir)) {
   }
 }
 
-// 2. Register AutoCapturePlugin in MainActivity.java
+// 2. Register AutoCapturePlugin & desktop shortcut forwarding in MainActivity.java
 const mainActivityPath = path.join(javaDir, 'MainActivity.java');
 if (fs.existsSync(mainActivityPath)) {
   let content = fs.readFileSync(mainActivityPath, 'utf-8');
-  if (!content.includes('AutoCapturePlugin.class')) {
-    content = content.replace(
-      'import com.getcapacitor.BridgeActivity;',
-      'import android.os.Bundle;\nimport com.getcapacitor.BridgeActivity;'
-    );
-    content = content.replace(
-      'public class MainActivity extends BridgeActivity {}',
-      `public class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(AutoCapturePlugin.class);\n        super.onCreate(savedInstanceState);\n    }\n}`
-    );
-    // Fallback if class body already spans multiple lines
-    if (!content.includes('AutoCapturePlugin.class')) {
-      content = content.replace(
-        /public class MainActivity extends BridgeActivity\s*\{/,
-        `public class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(AutoCapturePlugin.class);\n        super.onCreate(savedInstanceState);\n    }`
-      );
+  const desiredClassBody = `package com.jialiushui.app;
+
+import android.content.Intent;
+import android.os.Bundle;
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(AutoCapturePlugin.class);
+        super.onCreate(savedInstanceState);
+        handleShortcutIntent(getIntent());
     }
-    fs.writeFileSync(mainActivityPath, content, 'utf-8');
-    console.log('Registered AutoCapturePlugin in MainActivity.java');
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleShortcutIntent(intent);
+    }
+
+    private void handleShortcutIntent(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getStringExtra("shortcut");
+        if (action != null && !action.isEmpty()) {
+            AutoCapturePlugin.setPendingShortcut(action);
+            intent.removeExtra("shortcut");
+        }
+    }
+}
+`;
+  if (!content.includes('handleShortcutIntent')) {
+    fs.writeFileSync(mainActivityPath, desiredClassBody, 'utf-8');
+    console.log('Registered AutoCapturePlugin and shortcuts in MainActivity.java');
   }
 }
 
@@ -89,6 +105,13 @@ if (fs.existsSync(manifestPath)) {
         </receiver>
     </application>`;
     manifest = manifest.replace('</application>', components);
+  }
+
+  if (!manifest.includes('android.app.shortcuts')) {
+    manifest = manifest.replace(
+      '</activity>',
+      `            <meta-data\n                android:name="android.app.shortcuts"\n                android:resource="@xml/shortcuts" />\n        </activity>`
+    );
   }
 
   fs.writeFileSync(manifestPath, manifest, 'utf-8');
@@ -157,4 +180,78 @@ if (fs.existsSync(iconSrcDir) && fs.existsSync(resDir)) {
   fs.writeFileSync(path.join(anydpiDir, 'ic_launcher.xml'), adaptiveXml);
   fs.writeFileSync(path.join(anydpiDir, 'ic_launcher_round.xml'), adaptiveXml);
   console.log('Installed custom 家流水 Android launcher icons');
+}
+
+// 6. Install long-press Android desktop shortcuts (记一笔 / 语音记账 / 拍小票 / 自动记账)
+const xmlDir = path.join(root, 'android/app/src/main/res/xml');
+const shortcutValuesDir = path.join(root, 'android/app/src/main/res/values');
+if (fs.existsSync(path.join(root, 'android/app/src/main/res'))) {
+  fs.mkdirSync(xmlDir, { recursive: true });
+  fs.mkdirSync(shortcutValuesDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(shortcutValuesDir, 'shortcuts_strings.xml'),
+    `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sc_add">记一笔</string>
+    <string name="sc_voice">语音记账</string>
+    <string name="sc_camera">拍小票</string>
+    <string name="sc_pending">自动记账</string>
+</resources>
+`,
+    'utf-8'
+  );
+  const shortcutsXml = `<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="quick_add"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_add">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.jialiushui.app"
+            android:targetClass="com.jialiushui.app.MainActivity">
+            <extra android:name="shortcut" android:value="add" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="quick_voice"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_voice">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.jialiushui.app"
+            android:targetClass="com.jialiushui.app.MainActivity">
+            <extra android:name="shortcut" android:value="voice" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="quick_camera"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_camera">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.jialiushui.app"
+            android:targetClass="com.jialiushui.app.MainActivity">
+            <extra android:name="shortcut" android:value="camera" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="quick_pending"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_pending">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.jialiushui.app"
+            android:targetClass="com.jialiushui.app.MainActivity">
+            <extra android:name="shortcut" android:value="pending" />
+        </intent>
+    </shortcut>
+</shortcuts>
+`;
+  fs.writeFileSync(path.join(xmlDir, 'shortcuts.xml'), shortcutsXml, 'utf-8');
+  console.log('Installed Android desktop shortcuts.xml');
 }

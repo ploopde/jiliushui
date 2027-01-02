@@ -6,20 +6,23 @@ import {
   Camera,
   ChevronLeft,
   ChevronRight,
-  Download,
   Eye,
   EyeOff,
   Image as ImageIcon,
+  Mic,
   PieChart,
   Plus,
   Repeat,
   Search,
+  ShieldAlert,
   Users,
+  Wallet,
+  X,
   Zap,
 } from 'lucide-react';
 import { HouseholdSettings, TransactionRecord } from '../types';
 import { EMPTY_IMAGE_URL, SOURCE_LABELS } from '../constants';
-import { exportTransactionsToCsv, formatMoney, formatShortDate } from '../lib/format';
+import { formatMoney, formatShortDate } from '../lib/format';
 import { APP_VERSION } from '../version';
 import { CategoryIcon } from './CategoryIcon';
 
@@ -30,10 +33,15 @@ interface HomeViewProps {
   aaUnsettledCount: number;
   settings: HouseholdSettings;
   selectedMonth: string;
+  accountsNetWorth?: number | null;
+  backupReminder?: { shouldRemind: boolean; daysSince: number | null };
+  onDismissBackupReminder?: () => void;
   onChangeMonth: (nextMonth: string) => void;
   onToggleHideAmounts: () => void;
   onSearchJump: (query: string) => void;
   onAddNew: () => void;
+  onOpenVoice?: () => void;
+  onOpenAccounts?: () => void;
   onEdit: (tx: TransactionRecord) => void;
   onOpenLedger: () => void;
   onOpenPending: () => void;
@@ -59,10 +67,15 @@ export function HomeView({
   aaUnsettledCount,
   settings,
   selectedMonth,
+  accountsNetWorth = null,
+  backupReminder,
+  onDismissBackupReminder,
   onChangeMonth,
   onToggleHideAmounts,
   onSearchJump,
   onAddNew,
+  onOpenVoice,
+  onOpenAccounts,
   onEdit,
   onOpenLedger,
   onOpenPending,
@@ -134,9 +147,21 @@ export function HomeView({
       onClick: onOpenPending,
     },
     {
+      label: '语音记账',
+      icon: Mic,
+      tile: 'bg-[#E3F4F3] text-[#0F766E] border border-[#B7E1DE]',
+      onClick: onOpenVoice || onAddNew,
+    },
+    {
+      label: '家底账户',
+      icon: Wallet,
+      tile: 'bg-[#E7F1FE] text-[#1D4ED8] border border-[#C2DAFA]',
+      onClick: onOpenAccounts || onOpenAnalytics,
+    },
+    {
       label: '多人AA',
       icon: Users,
-      tile: 'bg-[#E7F1FE] text-[#1D4ED8] border border-[#C2DAFA]',
+      tile: 'bg-[#FBEBF2] text-[#BE185D] border border-[#F1C4D7]',
       onClick: onOpenAA,
     },
     {
@@ -152,22 +177,10 @@ export function HomeView({
       onClick: onQuickCamera,
     },
     {
-      label: '识截图',
-      icon: ImageIcon,
-      tile: 'bg-[#E3F4F3] text-[#0F766E] border border-[#B7E1DE]',
-      onClick: onQuickGallery,
-    },
-    {
       label: '固定账单',
       icon: Repeat,
-      tile: 'bg-[#FBEBF2] text-[#BE185D] border border-[#F1C4D7]',
-      onClick: onOpenSettings,
-    },
-    {
-      label: '导出账单',
-      icon: Download,
       tile: 'bg-[#ECEFF3] text-[#334155] border border-[#CBD5E1]',
-      onClick: () => exportTransactionsToCsv(monthTransactions, `家流水-${selectedMonth}.csv`),
+      onClick: onOpenSettings,
     },
   ];
 
@@ -264,6 +277,34 @@ export function HomeView({
           </button>
         </div>
       </section>
+
+      {/* Gentle 14-day backup reminder banner */}
+      {backupReminder?.shouldRemind && (
+        <div className="w-full -mt-1 px-3.5 py-2.5 rounded-2xl bg-[#EEF6FF] border border-[#BFD8F6] flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="flex items-center gap-2 min-w-0 text-left flex-1 cursor-pointer"
+          >
+            <ShieldAlert className="w-4 h-4 text-[#1D4ED8] shrink-0" />
+            <span className="text-xs font-medium text-[#1E3A8A] truncate">
+              {backupReminder.daysSince === null
+                ? '账本已记录多笔流水，建议导出一次完整备份防丢失'
+                : `距上次备份已过 ${backupReminder.daysSince} 天，点此一键备份`}
+            </span>
+          </button>
+          {onDismissBackupReminder && (
+            <button
+              type="button"
+              onClick={onDismissBackupReminder}
+              aria-label="暂不提醒"
+              className="p-1 text-[#3B6DD8] hover:bg-white/70 rounded-lg shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Notice strip when pending bills await confirmation */}
       {pendingCount > 0 && (
@@ -382,6 +423,23 @@ export function HomeView({
               />
             </div>
           </div>
+        )}
+
+        {accountsNetWorth !== null && onOpenAccounts && (
+          <button
+            type="button"
+            onClick={onOpenAccounts}
+            className="mt-2.5 w-full pt-2 border-t border-[#CDE2D7] flex items-center justify-between text-[11.5px] text-[#14533E] cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-1 font-medium">
+              <Wallet className="w-3.5 h-3.5" />
+              预估家庭净资产
+            </span>
+            <span className="font-bold tabular-nums inline-flex items-center gap-0.5">
+              {accountsNetWorth < 0 ? '-' : ''}¥{formatMoney(Math.abs(accountsNetWorth), settings.hideAmounts)}
+              <ChevronRight className="w-3.5 h-3.5" />
+            </span>
+          </button>
         )}
       </section>
 

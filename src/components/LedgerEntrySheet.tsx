@@ -1,19 +1,39 @@
 import React, { useEffect, useState } from 'react';
-import { Trash2, X } from 'lucide-react';
-import { EntryType, LedgerScope, TransactionRecord } from '../types';
-import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '../constants';
+import { Mic, Trash2, X } from 'lucide-react';
+import { EntryType, LedgerScope, ReimburseStatus, TransactionRecord } from '../types';
 import { todayIso } from '../lib/format';
 import { mergeLegacyTitleIntoNote } from '../lib/localStore';
+import {
+  DEFAULT_NOTE_TEMPLATES,
+  REIMBURSE_STATUS_OPTIONS,
+} from '../lib/categories';
+import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '../constants';
+import { learnCounterpartyFromRecord } from '../lib/counterpartyMemory';
 import { CategoryIcon } from './CategoryIcon';
+
+export interface EntryDraftPrefill {
+  type: EntryType;
+  amount: number;
+  category: string;
+  date: string;
+  member: string;
+  scope: LedgerScope;
+  note: string;
+}
 
 interface LedgerEntrySheetProps {
   open: boolean;
   editing: TransactionRecord | null;
+  initialDraft?: EntryDraftPrefill | null;
   members: string[];
   ledgers: string[];
   quickExpenseCats: string[];
+  expenseCategories?: string[];
+  incomeCategories?: string[];
+  noteTemplates?: string[];
   defaultLedger?: string;
   onClose: () => void;
+  onOpenVoice?: () => void;
   onSave: (payload: {
     id?: string;
     type: EntryType;
@@ -25,6 +45,7 @@ interface LedgerEntrySheetProps {
     scope: LedgerScope;
     ledger: string;
     note: string;
+    reimburseStatus?: ReimburseStatus;
   }) => Promise<void>;
   onDelete?: (id: string) => Promise<void>;
 }
@@ -34,14 +55,26 @@ const QUICK_AMOUNTS = [20, 50, 100, 200, 500];
 export function LedgerEntrySheet({
   open,
   editing,
+  initialDraft,
   members,
   ledgers,
   quickExpenseCats,
+  expenseCategories,
+  incomeCategories,
+  noteTemplates,
   defaultLedger,
   onClose,
+  onOpenVoice,
   onSave,
   onDelete,
 }: LedgerEntrySheetProps) {
+  const activeExpCats =
+    expenseCategories && expenseCategories.length > 0 ? expenseCategories : [...EXPENSE_CATEGORIES];
+  const activeIncCats =
+    incomeCategories && incomeCategories.length > 0 ? incomeCategories : [...INCOME_CATEGORIES];
+  const templates =
+    noteTemplates && noteTemplates.length > 0 ? noteTemplates : DEFAULT_NOTE_TEMPLATES;
+
   const [type, setType] = useState<EntryType>('expense');
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState<string>('买菜做饭');
@@ -50,6 +83,7 @@ export function LedgerEntrySheet({
   const [member, setMember] = useState(members[0] || '公账');
   const [scope, setScope] = useState<LedgerScope>('public');
   const [ledger, setLedger] = useState(defaultLedger || ledgers[0] || '日常家庭账');
+  const [reimburseStatus, setReimburseStatus] = useState<ReimburseStatus>('none');
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -68,9 +102,21 @@ export function LedgerEntrySheet({
       setMember(editing.member);
       setScope(editing.scope);
       setLedger(editing.ledger);
+      setReimburseStatus(editing.reimburseStatus || 'none');
       setNote(mergeLegacyTitleIntoNote(editing.title, editing.category, editing.note));
+    } else if (initialDraft) {
+      setType(initialDraft.type);
+      setAmount(initialDraft.amount > 0 ? String(initialDraft.amount) : '');
+      setCategory(initialDraft.category);
+      setTitle(initialDraft.category);
+      setDate(initialDraft.date || todayIso());
+      setMember(initialDraft.member || members[0] || '公账');
+      setScope(initialDraft.scope || 'public');
+      setLedger(defaultLedger || ledgers[0] || '日常家庭账');
+      setReimburseStatus('none');
+      setNote(initialDraft.note || '');
     } else {
-      const initialCat = quickExpenseCats[0] || '买菜做饭';
+      const initialCat = quickExpenseCats[0] || activeExpCats[0] || '买菜做饭';
       setType('expense');
       setAmount('');
       setCategory(initialCat);
@@ -79,21 +125,27 @@ export function LedgerEntrySheet({
       setMember(members[0] || '公账');
       setScope('public');
       setLedger(defaultLedger || ledgers[0] || '日常家庭账');
+      setReimburseStatus('none');
       setNote('');
     }
-  }, [open, editing, members, ledgers, quickExpenseCats, defaultLedger]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editing, initialDraft, members, ledgers, quickExpenseCats, defaultLedger]);
 
   if (!open) return null;
 
-  const categories = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+  const baseCategories = type === 'income' ? activeIncCats : activeExpCats;
+  const categories = baseCategories.includes(category)
+    ? baseCategories
+    : [category, ...baseCategories];
 
   const handleTypeChange = (next: EntryType) => {
     setType(next);
-    if (next === 'income' && !INCOME_CATEGORIES.includes(category as (typeof INCOME_CATEGORIES)[number])) {
-      setCategory('工资薪金');
-      setTitle('工资薪金');
-    } else if (next === 'expense' && !EXPENSE_CATEGORIES.includes(category as (typeof EXPENSE_CATEGORIES)[number])) {
-      const nextCat = quickExpenseCats[0] || '买菜做饭';
+    if (next === 'income' && !activeIncCats.includes(category)) {
+      const nextCat = activeIncCats[0] || '工资薪金';
+      setCategory(nextCat);
+      setTitle(nextCat);
+    } else if (next === 'expense' && !activeExpCats.includes(category)) {
+      const nextCat = quickExpenseCats[0] || activeExpCats[0] || '买菜做饭';
       setCategory(nextCat);
       setTitle(nextCat);
     } else {
@@ -120,6 +172,7 @@ export function LedgerEntrySheet({
     }
     setSaving(true);
     try {
+      const cleanNote = note.trim().slice(0, 300);
       await onSave({
         id: editing?.id,
         type,
@@ -131,7 +184,15 @@ export function LedgerEntrySheet({
         member: (member || members[0] || '公账').slice(0, 30),
         scope,
         ledger: (ledger || ledgers[0] || '日常家庭账').slice(0, 30),
-        note: note.trim().slice(0, 300),
+        note: cleanNote,
+        reimburseStatus,
+      });
+      learnCounterpartyFromRecord({
+        type,
+        category,
+        note: cleanNote,
+        member: (member || members[0] || '公账').slice(0, 30),
+        scope,
       });
       onClose();
     } catch (err) {
@@ -171,18 +232,30 @@ export function LedgerEntrySheet({
           <div className="w-10 h-1 rounded-full bg-[#D5DBD2]" />
         </div>
 
-        <div className="px-5 py-3.5 border-b border-[#EEF1EC] flex items-center justify-between gap-4">
+        <div className="px-5 py-3.5 border-b border-[#EEF1EC] flex items-center justify-between gap-3">
           <h2 className="text-base font-semibold text-[#16211C]">
             {editing ? '修改流水记录' : '记一笔'}
           </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭"
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#5F6C66] hover:bg-[#F1F3EF] transition-colors cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            {!editing && onOpenVoice && (
+              <button
+                type="button"
+                onClick={onOpenVoice}
+                className="min-h-[34px] px-2.5 rounded-xl bg-[#E9F4EE] border border-[#BDE0CD] text-[#146546] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Mic className="w-3.5 h-3.5" />
+                语音记账
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="关闭"
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#5F6C66] hover:bg-[#F1F3EF] transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
@@ -349,6 +422,34 @@ export function LedgerEntrySheet({
 
           <div>
             <label className="block text-xs font-medium text-[#52615A] mb-1.5">
+              报销 / 退款 / 借出状态
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {REIMBURSE_STATUS_OPTIONS.map((opt) => {
+                const active = reimburseStatus === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setReimburseStatus(opt.value)}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'bg-[#1B6B50] border-[#1B6B50] text-white'
+                        : 'bg-white border-[#D5DBD2] text-[#4C5953] hover:bg-[#F5F7F4]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1 text-[11px] text-[#6B7872]">
+              已报销、已退款、待收回/已收回的账单可在统计页自动剔除，避免拉高实际家庭开销
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#52615A] mb-1.5">
               备注 / 具体说明（可选，最多 300 字）
             </label>
             <textarea
@@ -359,6 +460,24 @@ export function LedgerEntrySheet({
               onChange={(e) => setNote(e.target.value)}
               className="w-full px-3 py-2.5 rounded-xl border border-[#C3CEC4] focus:border-[#1B6B50] outline-none text-sm text-[#16211C] resize-none"
             />
+            {templates.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {templates.slice(0, 6).map((tpl) => (
+                  <button
+                    key={tpl}
+                    type="button"
+                    onClick={() =>
+                      setNote((prev) =>
+                        prev.includes(tpl) ? prev : prev.trim() ? `${prev.trim()} · ${tpl}` : tpl
+                      )
+                    }
+                    className="px-2 py-1 rounded-md bg-[#F2F5F1] border border-[#DCE4DC] text-[11px] text-[#4C5953] hover:border-[#1B6B50] hover:text-[#146546] cursor-pointer"
+                  >
+                    + {tpl}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {error && (

@@ -53,6 +53,7 @@ import {
   PendingItemRecord,
   PeriodSummaryRecord,
   RecurringBillRecord,
+  ReimburseStatus,
   SummaryPeriodType,
   TransactionRecord,
 } from './types';
@@ -72,15 +73,37 @@ import { GroupSplitView } from './components/GroupSplitView';
 import { PendingInboxView } from './components/PendingInboxView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { SettingsView } from './components/SettingsView';
-import { LedgerEntrySheet } from './components/LedgerEntrySheet';
+import { EntryDraftPrefill, LedgerEntrySheet } from './components/LedgerEntrySheet';
+import { AccountsModal } from './components/AccountsModal';
+import { QuickVoiceModal } from './components/QuickVoiceModal';
 import {
   AAGroup,
   calculateAASettlement,
   loadAAGroups,
   saveAAGroups,
 } from './lib/aaSettlement';
+import {
+  AccountRecord,
+  calculateNetWorth,
+  loadAccounts,
+  saveAccounts,
+} from './lib/accounts';
+import {
+  dismissBackupReminder,
+  FullBackupPayload,
+  restoreAuxBackupStores,
+  shouldRemindBackup,
+} from './lib/backup';
+import {
+  getActiveExpenseCategories,
+  getActiveIncomeCategories,
+  getNoteTemplates,
+} from './lib/categories';
+import { applyCounterpartyMemoryToDraft } from './lib/counterpartyMemory';
+import { VoiceParsedResult } from './lib/voiceParser';
 import { APP_VERSION } from './version';
 import {
+  consumePendingShortcut,
   isNativeAndroid,
   loadAutoCapturePrefs,
   pullNativeCapturedEvents,
@@ -151,8 +174,17 @@ function LedgerApp() {
   const [recurring, setRecurring] = useState<RecurringBillRecord[]>([]);
   const [summaries, setSummaries] = useState<PeriodSummaryRecord[]>([]);
 
+  const [accounts, setAccounts] = useState<AccountRecord[]>(() => loadAccounts());
+  useEffect(() => {
+    saveAccounts(accounts);
+  }, [accounts]);
+
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<TransactionRecord | null>(null);
+  const [entryPrefill, setEntryPrefill] = useState<EntryDraftPrefill | null>(null);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [accountsOpen, setAccountsOpen] = useState(false);
+  const [backupTick, setBackupTick] = useState(0);
   const [toast, setToast] = useState('');
 
   const showToast = (msg: string) => {
@@ -247,7 +279,10 @@ function LedgerApp() {
             curSettings.ledgers[0] || '日常家庭账',
             ev.source,
             timestampToLocalIso(ev.timestamp)
-          )
+          ).map((d) => {
+            const { _memoryMatched: _m, ...rest } = applyCounterpartyMemoryToDraft(d);
+            return rest;
+          })
         );
         saveAutoCapturePrefs({
           ...prefs,
@@ -348,9 +383,32 @@ function LedgerApp() {
       }
     };
 
-    const initTimer = window.setTimeout(runGlobalSync, 700);
+    const checkShortcut = async () => {
+      const sc = await consumePendingShortcut();
+      if (!sc) return;
+      if (sc === 'add') {
+        setEditingTx(null);
+        setEntryPrefill(null);
+        setSheetOpen(true);
+      } else if (sc === 'voice') {
+        setVoiceOpen(true);
+      } else if (sc === 'camera') {
+        setPendingAutoLaunch('camera');
+        setTab('pending');
+      } else if (sc === 'pending') {
+        setTab('pending');
+      }
+    };
+
+    const initTimer = window.setTimeout(() => {
+      checkShortcut();
+      runGlobalSync();
+    }, 700);
     const onResume = () => {
-      if (document.visibilityState === 'visible') runGlobalSync();
+      if (document.visibilityState === 'visible') {
+        checkShortcut();
+        runGlobalSync();
+      }
     };
     document.addEventListener('visibilitychange', onResume);
     window.addEventListener('focus', onResume);
@@ -481,10 +539,34 @@ function LedgerApp() {
   const ownerId = localMode ? 'local_device' : uid || '';
   const activeSettings = settings || (ownerId ? makeDefaultSettings(ownerId) : null);
 
+  const activeExpenseCats = useMemo(
+    () => getActiveExpenseCategories(activeSettings || undefined),
+    [activeSettings]
+  );
+  const activeIncomeCats = useMemo(
+    () => getActiveIncomeCategories(activeSettings || undefined),
+    [activeSettings]
+  );
+  const noteTemplates = useMemo(
+    () => getNoteTemplates(activeSettings || undefined),
+    [activeSettings]
+  );
+  const accountsNetWorth = useMemo(() => {
+    if (accounts.length === 0) return null;
+    return calculateNetWorth(accounts, transactions).netWorth;
+  }, [accounts, transactions]);
+  const backupReminder = useMemo(
+    () => shouldRemindBackup(transactions.length),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [transactions.length, backupTick]
+  );
+
   const quickExpenseCats = useMemo(() => {
     const preset = FAMILY_TYPE_OPTIONS.find((o) => o.value === activeSettings?.familyType);
-    return preset?.quickExpenseCats || ['买菜做饭', '坐车交通', '餐饮外卖', '日用百货'];
-  }, [activeSettings?.familyType]);
+    const base = preset?.quickExpenseCats || ['买菜做饭', '坐车交通', '餐饮外卖', '日用百货'];
+    const filtered = base.filter((c) => activeExpenseCats.includes(c));
+    return filtered.length > 0 ? filtered : activeExpenseCats.slice(0, 4);
+  }, [activeSettings?.familyType, activeExpenseCats]);
 
   const handleUseLocal = () => {
     setAppMode('local');
@@ -544,7 +626,12 @@ function LedgerApp() {
     scope: LedgerScope;
     ledger: string;
     note: string;
+    reimburseStatus?: ReimburseStatus;
   }) => {
+    const cleanStatus: ReimburseStatus | undefined =
+      payload.reimburseStatus && payload.reimburseStatus !== 'none'
+        ? payload.reimburseStatus
+        : undefined;
     if (localMode) {
       if (payload.id) {
         setTransactions((prev) =>
@@ -561,6 +648,7 @@ function LedgerApp() {
                   scope: payload.scope,
                   ledger: payload.ledger,
                   note: payload.note,
+                  reimburseStatus: cleanStatus,
                 }
               : t
           )
@@ -580,6 +668,7 @@ function LedgerApp() {
           ledger: payload.ledger,
           source: 'manual',
           note: payload.note,
+          ...(cleanStatus ? { reimburseStatus: cleanStatus } : {}),
         };
         setTransactions((prev) => [next, ...prev]);
         setSelectedMonth(payload.date.slice(0, 7));
@@ -648,6 +737,62 @@ function LedgerApp() {
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, path);
     }
+  };
+
+  const handleQuickSettleReimburse = async (tx: TransactionRecord) => {
+    const nextStatus: ReimburseStatus =
+      tx.reimburseStatus === 'lent_pending' ? 'lent_done' : 'reimburse_done';
+    setTransactions((prev) =>
+      prev.map((t) => (t.id === tx.id ? { ...t, reimburseStatus: nextStatus } : t))
+    );
+    showToast(nextStatus === 'lent_done' ? '已标记为已收回' : '已标记为已报销');
+  };
+
+  const handleVoiceDirectSave = async (draft: VoiceParsedResult) => {
+    await handleSaveTransaction({
+      type: draft.type,
+      amount: draft.amount,
+      category: draft.category,
+      title: draft.category,
+      date: draft.date,
+      member: draft.member,
+      scope: draft.scope,
+      ledger: activeSettings?.ledgers[0] || '日常家庭账',
+      note: draft.note,
+    });
+  };
+
+  const handleRestoreFullBackup = async (payload: FullBackupPayload, mode: 'replace' | 'merge') => {
+    restoreAuxBackupStores(payload, mode);
+    setAAGroups(loadAAGroups());
+    setAccounts(loadAccounts());
+
+    if (mode === 'replace') {
+      if (payload.settings) {
+        setSettings({ ...payload.settings, ownerId: 'local_device' });
+      }
+      setTransactions(payload.transactions || []);
+      setPendingItems((payload.pendingItems || []).filter((p) => p.status === 'pending'));
+      setRecurring(payload.recurring || []);
+      setSummaries(payload.summaries || []);
+      return;
+    }
+
+    const mergeById = <T extends { id: string }>(cur: T[], inc: T[]): T[] => {
+      const map = new Map<string, T>();
+      for (const item of cur) map.set(item.id, item);
+      for (const item of inc) if (!map.has(item.id)) map.set(item.id, item);
+      return Array.from(map.values());
+    };
+    setTransactions((prev) => mergeById(prev, payload.transactions || []));
+    setPendingItems((prev) =>
+      mergeById(
+        prev,
+        (payload.pendingItems || []).filter((p) => p.status === 'pending')
+      )
+    );
+    setRecurring((prev) => mergeById(prev, payload.recurring || []));
+    setSummaries((prev) => mergeById(prev, payload.summaries || []));
   };
 
   const handleBatchDeleteTransactions = async (ids: string[]) => {
@@ -1328,6 +1473,12 @@ function LedgerApp() {
               aaUnsettledCount={aaUnsettledCount}
               settings={activeSettings}
               selectedMonth={selectedMonth}
+              accountsNetWorth={accountsNetWorth}
+              backupReminder={backupReminder}
+              onDismissBackupReminder={() => {
+                dismissBackupReminder(7);
+                setBackupTick((n) => n + 1);
+              }}
               onChangeMonth={setSelectedMonth}
               onToggleHideAmounts={() =>
                 handleUpdateSettings({ hideAmounts: !activeSettings.hideAmounts })
@@ -1338,10 +1489,14 @@ function LedgerApp() {
               }}
               onAddNew={() => {
                 setEditingTx(null);
+                setEntryPrefill(null);
                 setSheetOpen(true);
               }}
+              onOpenVoice={() => setVoiceOpen(true)}
+              onOpenAccounts={() => setAccountsOpen(true)}
               onEdit={(tx) => {
                 setEditingTx(tx);
+                setEntryPrefill(null);
                 setSheetOpen(true);
               }}
               onOpenLedger={() => setTab('ledger')}
@@ -1374,10 +1529,12 @@ function LedgerApp() {
               onChangeMonth={setSelectedMonth}
               onAddNew={() => {
                 setEditingTx(null);
+                setEntryPrefill(null);
                 setSheetOpen(true);
               }}
               onEdit={(tx) => {
                 setEditingTx(tx);
+                setEntryPrefill(null);
                 setSheetOpen(true);
               }}
               onDelete={handleDeleteTransaction}
@@ -1386,6 +1543,7 @@ function LedgerApp() {
               onOpenAnalytics={() => setTab('analytics')}
               onPostRecurring={handlePostRecurring}
               onSeedDemo={handleSeedDemo}
+              onQuickSettleReimburse={handleQuickSettleReimburse}
             />
           )}
 
@@ -1426,6 +1584,7 @@ function LedgerApp() {
               summaries={summaries}
               settings={activeSettings}
               localMode={localMode}
+              onOpenAccounts={() => setAccountsOpen(true)}
               onSaveSummary={handleSaveSummary}
             />
           )}
@@ -1436,6 +1595,8 @@ function LedgerApp() {
               userName={localMode ? activeSettings.householdName : user?.displayName || ''}
               settings={activeSettings}
               transactions={transactions}
+              pendingItems={pendingItems}
+              summaries={summaries}
               recurring={recurring}
               localMode={localMode}
               onUpdateSettings={handleUpdateSettings}
@@ -1444,6 +1605,9 @@ function LedgerApp() {
               onPostRecurring={handlePostRecurring}
               onSeedDemo={handleSeedDemo}
               onSignOut={handleSignOut}
+              onOpenAccounts={() => setAccountsOpen(true)}
+              onRestoreFullBackup={localMode ? handleRestoreFullBackup : undefined}
+              onBackupCompleted={() => setBackupTick((n) => n + 1)}
             />
           )}
         </main>
@@ -1515,16 +1679,47 @@ function LedgerApp() {
         <LedgerEntrySheet
           open={sheetOpen}
           editing={editingTx}
+          initialDraft={entryPrefill}
           members={activeSettings.members}
           ledgers={activeSettings.ledgers}
           quickExpenseCats={quickExpenseCats}
+          expenseCategories={activeExpenseCats}
+          incomeCategories={activeIncomeCats}
+          noteTemplates={noteTemplates}
           defaultLedger={activeSettings.ledgers[0]}
           onClose={() => {
             setSheetOpen(false);
             setEditingTx(null);
+            setEntryPrefill(null);
+          }}
+          onOpenVoice={() => {
+            setSheetOpen(false);
+            setVoiceOpen(true);
           }}
           onSave={handleSaveTransaction}
           onDelete={handleDeleteTransaction}
+        />
+
+        <AccountsModal
+          open={accountsOpen}
+          onClose={() => setAccountsOpen(false)}
+          accounts={accounts}
+          transactions={transactions}
+          onChangeAccounts={setAccounts}
+          onToast={showToast}
+        />
+
+        <QuickVoiceModal
+          open={voiceOpen}
+          onClose={() => setVoiceOpen(false)}
+          members={activeSettings.members}
+          onPrefillEntry={(draft) => {
+            setEditingTx(null);
+            setEntryPrefill(draft);
+            setSheetOpen(true);
+          }}
+          onDirectSave={handleVoiceDirectSave}
+          onToast={showToast}
         />
 
         {toast && (

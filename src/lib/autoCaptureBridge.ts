@@ -65,6 +65,7 @@ interface AutoCapturePluginInterface {
   requestSmsPermission(): Promise<{ granted: boolean }>;
   syncCapturedEvents(): Promise<{ events: CapturedRawEvent[] }>;
   clearQueue(): Promise<void>;
+  getPendingShortcut(): Promise<{ action: string }>;
   recognizeTextFromImage(options: { base64: string }): Promise<{ text: string; lines: string[] }>;
 }
 
@@ -259,4 +260,14 @@ export async function recognizeTextLocallyFromBase64(
     text: String(res?.text || ''),
     lines: Array.isArray(res?.lines) ? res.lines.map(String) : [],
   };
+}
+
+export async function consumePendingShortcut(): Promise<string> {
+  if (!isNativeAndroid()) return '';
+  try {
+    const res = await NativeAutoCapture.getPendingShortcut();
+    return String(res?.action || '').trim();
+  } catch {
+    return '';
+  }
 }

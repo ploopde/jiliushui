@@ -27,12 +27,12 @@ import {
   PendingItemRecord,
   TransactionRecord,
 } from '../types';
+import { getActiveExpenseCategories, getActiveIncomeCategories } from '../lib/categories';
 import {
-  EXPENSE_CATEGORIES,
-  INCOME_CATEGORIES,
-  SAMPLE_NOTIFICATIONS,
-  SOURCE_LABELS,
-} from '../constants';
+  applyCounterpartyMemoryToDraft,
+  learnCounterpartyFromRecord,
+} from '../lib/counterpartyMemory';
+import { SAMPLE_NOTIFICATIONS, SOURCE_LABELS } from '../constants';
 import { formatMoney, parseCsvBills, timestampToLocalIso, todayIso } from '../lib/format';
 import { parseNotificationsLocally, parseReceiptOrScreenshotText } from '../lib/localParser';
 import { DedupUpgrade, deduplicateDrafts, findDuplicateTransactions } from '../lib/dedup';
@@ -110,6 +110,50 @@ export function PendingInboxView({
   const [cleaningDup, setCleaningDup] = useState(false);
   const [showDiag, setShowDiag] = useState(false);
   const [rescanningSms, setRescanningSms] = useState(false);
+  const [selfTestResult, setSelfTestResult] = useState<{
+    source: string;
+    type: string;
+    amount: number;
+    category: string;
+    date: string;
+    note: string;
+    memoryHit?: string;
+  } | null>(null);
+
+  const runSelfTestCapture = () => {
+    const sample = `借记卡动账提醒
+交易金额（人民币）
+存入 200.00
+交易账号/卡号：尾号5286
+交易时间：${todayIso().replace(/-/g, '年').replace(/年(\d{2})年/, '年$1月')}日 09:30:18
+交易类型：小额普通
+动账类型：转入
+交易金额：人民币 200.00
+对方账户：中国人民武装警察部队研究院0200
+****9648
+交易渠道：柜台`;
+    const parsed = parseNotificationsLocally(
+      sample,
+      settings.members,
+      settings.ledgers[0] || '日常家庭账',
+      'bank',
+      todayIso()
+    );
+    if (parsed.length === 0) {
+      setParseError('自检失败：未能识别测试样例。');
+      return;
+    }
+    const withMem = applyCounterpartyMemoryToDraft(parsed[0]);
+    setSelfTestResult({
+      source: '银行 App 动账提醒（优先通道）',
+      type: withMem.type === 'income' ? '收入' : '支出',
+      amount: withMem.amount,
+      category: withMem.category,
+      date: withMem.date,
+      note: withMem.note,
+      memoryHit: withMem._memoryMatched,
+    });
+  };
 
   const [nativeStatus, setNativeStatus] = useState<AutoCaptureStatus>({
     supported: false,
@@ -162,7 +206,18 @@ export function PendingInboxView({
     drafts: Array<ParsedDraft & { _dedupKey?: string }>,
     originLabel: string
   ) => {
-    const { unique, skipped, upgrades } = deduplicateDrafts(drafts, pendingRef.current, txRef.current);
+    let memoryHitCount = 0;
+    const enrichedDrafts = drafts.map((d) => {
+      const m = applyCounterpartyMemoryToDraft(d);
+      if (m._memoryMatched) memoryHitCount++;
+      const { _memoryMatched: _ignoreMem, ...cleanDraft } = m;
+      return cleanDraft;
+    });
+    const { unique, skipped, upgrades } = deduplicateDrafts(
+      enrichedDrafts,
+      pendingRef.current,
+      txRef.current
+    );
     if (upgrades.length > 0 && onApplyDedupUpgrades) {
       await onApplyDedupUpgrades(upgrades);
     }
@@ -170,6 +225,7 @@ export function PendingInboxView({
     const cleanUnique: ParsedDraft[] = unique.map(({ _dedupKey: _drop, ...rest }) => rest);
     const upgradeNote =
       upgrades.length > 0 ? `，已用动账提醒补全 ${upgrades.length} 笔对方单位` : '';
+    const memNote = memoryHitCount > 0 ? `，${memoryHitCount} 笔按对方单位记忆自动归类` : '';
     const dedupNote =
       skipped > 0
         ? `（已自动拦截 ${skipped} 笔重复提醒${upgradeNote}，同笔只记一次）`
@@ -194,11 +250,13 @@ export function PendingInboxView({
       setParseHint(
         `${originLabel}：已自动入账 ${high.length} 笔高置信账单${
           low.length > 0 ? `，另有 ${low.length} 笔进入待核实队列` : ''
-        }${dedupNote}。`
+        }${memNote}${dedupNote}。`
       );
     } else {
       await onAddPendingItems(cleanUnique);
-      setParseHint(`${originLabel}：已识别 ${cleanUnique.length} 笔账单并加入待核实队列${dedupNote}。`);
+      setParseHint(
+        `${originLabel}：已识别 ${cleanUnique.length} 笔账单并加入待核实队列${memNote}${dedupNote}。`
+      );
     }
   };
 
@@ -589,7 +647,18 @@ export function PendingInboxView({
     try {
       const edits = draftEdits[item.id] || {};
       const finalCategory = edits.category || item.category;
+      const finalType = edits.type || item.type;
+      const finalNote = edits.note !== undefined ? edits.note : item.note;
+      const finalMember = edits.member || item.member;
+      const finalScope = edits.scope || item.scope;
       await onConfirmItem(item, { ...edits, category: finalCategory, title: finalCategory });
+      learnCounterpartyFromRecord({
+        type: finalType,
+        category: finalCategory,
+        note: finalNote,
+        member: finalMember,
+        scope: finalScope,
+      });
       setDraftEdits((prev) => {
         const next = { ...prev };
         delete next[item.id];
@@ -744,6 +813,14 @@ export function PendingInboxView({
             {prefs.autoPostHighConfidence ? '自动直接入账：已开启' : '入账方式：先待核实（点此切自动）'}
           </button>
 
+          <button
+            type="button"
+            onClick={runSelfTestCapture}
+            className="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/22 text-white text-[11px] font-medium whitespace-nowrap cursor-pointer"
+          >
+            测试抓取
+          </button>
+
           {nativeStatus.supported && (
             <button
               type="button"
@@ -814,6 +891,32 @@ export function PendingInboxView({
           </div>
         )}
       </section>
+
+      {selfTestResult && (
+        <section className="rounded-2xl bg-[#EAF6EF] border border-[#96C3AE] p-4 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-[#146546]">模拟自检成功（未写入真实账本）</h3>
+            <button
+              type="button"
+              onClick={() => setSelfTestResult(null)}
+              className="text-xs font-medium text-[#146546] hover:underline cursor-pointer"
+            >
+              关闭
+            </button>
+          </div>
+          <div className="text-xs text-[#16211C] space-y-1 leading-relaxed">
+            <p>识别通道：{selfTestResult.source}</p>
+            <p>
+              方向金额：{selfTestResult.type} ¥{selfTestResult.amount.toFixed(2)} · 日期 {selfTestResult.date}
+            </p>
+            <p>
+              事项说明（类别）：<strong>{selfTestResult.category}</strong>
+              {selfTestResult.memoryHit ? `（已命中记忆：${selfTestResult.memoryHit}）` : ''}
+            </p>
+            <p>备注（已剥离账号）：{selfTestResult.note}</p>
+          </div>
+        </section>
+      )}
 
       {/* Existing Duplicate Transaction Cleaner */}
       {duplicateGroups.length > 0 && (
@@ -1132,7 +1235,10 @@ export function PendingInboxView({
               const member = getField(item, 'member');
               const scope = getField(item, 'scope');
               const note = getField(item, 'note');
-              const catOptions = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+              const catOptions =
+                type === 'income'
+                  ? getActiveIncomeCategories(settings)
+                  : getActiveExpenseCategories(settings);
               const isBusy = busyId === item.id;
 
               return (

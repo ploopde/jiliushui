@@ -60,6 +60,15 @@ const CATEGORY_MAP: Record<string, CategoryStyle> = {
   其他收入: { icon: ArrowDownLeft, bg: 'bg-[#E3F3EA]', fg: 'text-[#146546]', chart: '#1B6B50' },
 };
 
+const CUSTOM_PALETTE: CategoryStyle[] = [
+  { icon: ReceiptText, bg: 'bg-[#E6F4F1]', fg: 'text-[#0F766E]', chart: '#0F766E' },
+  { icon: BadgeDollarSign, bg: 'bg-[#EEF2FF]', fg: 'text-[#4338CA]', chart: '#4338CA' },
+  { icon: ShoppingBag, bg: 'bg-[#FEF3E7]', fg: 'text-[#C2410C]', chart: '#EA580C' },
+  { icon: GraduationCap, bg: 'bg-[#F3EEFE]', fg: 'text-[#6D28D9]', chart: '#7C3AED' },
+  { icon: Briefcase, bg: 'bg-[#E7F1FE]', fg: 'text-[#1D4ED8]', chart: '#2563EB' },
+  { icon: Gift, bg: 'bg-[#FDECF3]', fg: 'text-[#BE185D]', chart: '#DB2777' },
+];
+
 const DEFAULT_STYLE: CategoryStyle = {
   icon: MoreHorizontal,
   bg: 'bg-[#F1F3EF]',
@@ -67,8 +76,18 @@ const DEFAULT_STYLE: CategoryStyle = {
   chart: '#64748B',
 };
 
+function resolveCategoryStyle(category: string): CategoryStyle {
+  if (CATEGORY_MAP[category]) return CATEGORY_MAP[category];
+  if (!category) return DEFAULT_STYLE;
+  let hash = 0;
+  for (let i = 0; i < category.length; i++) {
+    hash = (hash * 31 + category.charCodeAt(i)) >>> 0;
+  }
+  return CUSTOM_PALETTE[hash % CUSTOM_PALETTE.length];
+}
+
 export function getCategoryColor(category: string): string {
-  return (CATEGORY_MAP[category] || DEFAULT_STYLE).chart;
+  return resolveCategoryStyle(category).chart;
 }
 
 export function CategoryIcon({
@@ -78,7 +97,7 @@ export function CategoryIcon({
   category: string;
   size?: 'sm' | 'md' | 'lg';
 }) {
-  const style = CATEGORY_MAP[category] || DEFAULT_STYLE;
+  const style = resolveCategoryStyle(category);
   const Icon = style.icon;
   const boxCls =
     size === 'sm'

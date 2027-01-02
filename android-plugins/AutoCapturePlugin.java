@@ -44,6 +44,14 @@ import java.util.List;
 )
 public class AutoCapturePlugin extends Plugin {
 
+    private static volatile String pendingShortcut = "";
+
+    public static void setPendingShortcut(String action) {
+        if (action != null && !action.trim().isEmpty()) {
+            pendingShortcut = action.trim();
+        }
+    }
+
     private static class OcrLineToken {
         final String text;
         final Rect box;
@@ -280,6 +288,15 @@ public class AutoCapturePlugin extends Plugin {
     public void clearQueue(PluginCall call) {
         CaptureStore.clear(getContext());
         call.resolve();
+    }
+
+    @PluginMethod
+    public void getPendingShortcut(PluginCall call) {
+        String action = pendingShortcut;
+        pendingShortcut = "";
+        JSObject ret = new JSObject();
+        ret.put("action", action == null ? "" : action);
+        call.resolve(ret);
     }
 
     private Bitmap decodeScaledBitmap(byte[] bytes, int maxDimension) {

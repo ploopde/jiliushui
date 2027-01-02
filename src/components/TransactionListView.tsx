@@ -20,7 +20,12 @@ import {
   RecurringBillRecord,
   TransactionRecord,
 } from '../types';
-import { EMPTY_IMAGE_URL, EXPENSE_CATEGORIES, INCOME_CATEGORIES, SOURCE_LABELS } from '../constants';
+import {
+  getActiveExpenseCategories,
+  getActiveIncomeCategories,
+  getReimburseMeta,
+} from '../lib/categories';
+import { EMPTY_IMAGE_URL, SOURCE_LABELS } from '../constants';
 import { exportTransactionsToCsv, formatMoney, formatShortDate } from '../lib/format';
 import { CategoryIcon } from './CategoryIcon';
 
@@ -41,6 +46,7 @@ interface TransactionListViewProps {
   onOpenAnalytics: () => void;
   onPostRecurring: (bill: RecurringBillRecord) => Promise<void>;
   onSeedDemo: () => Promise<void>;
+  onQuickSettleReimburse?: (tx: TransactionRecord) => Promise<void>;
 }
 
 function shiftMonth(monthKey: string, delta: number): string {
@@ -66,6 +72,7 @@ export function TransactionListView({
   onOpenAnalytics,
   onPostRecurring,
   onSeedDemo,
+  onQuickSettleReimburse,
 }: TransactionListViewProps) {
   const [search, setSearch] = useState(initialSearch || '');
   useEffect(() => {
@@ -78,6 +85,7 @@ export function TransactionListView({
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [memberFilter, setMemberFilter] = useState('all');
   const [ledgerFilter, setLedgerFilter] = useState('all');
+  const [reimburseOnly, setReimburseOnly] = useState(false);
   const [postingId, setPostingId] = useState<string | null>(null);
   const [seeding, setSeeding] = useState(false);
 
@@ -116,9 +124,23 @@ export function TransactionListView({
     return { income, expense, net: income - expense, topCats };
   }, [monthTransactions]);
 
+  const openReimburseItems = useMemo(
+    () =>
+      transactions.filter(
+        (t) => t.reimburseStatus === 'reimburse_pending' || t.reimburseStatus === 'lent_pending'
+      ),
+    [transactions]
+  );
+
+  const openReimburseTotal = useMemo(
+    () => openReimburseItems.reduce((sum, t) => sum + t.amount, 0),
+    [openReimburseItems]
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return monthTransactions
+    const base = reimburseOnly ? openReimburseItems : monthTransactions;
+    return base
       .filter((t) => {
         if (typeFilter !== 'all' && t.type !== typeFilter) return false;
         if (categoryFilter !== 'all' && t.category !== categoryFilter) return false;
@@ -131,7 +153,16 @@ export function TransactionListView({
         return true;
       })
       .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1));
-  }, [monthTransactions, search, typeFilter, categoryFilter, memberFilter, ledgerFilter]);
+  }, [
+    monthTransactions,
+    openReimburseItems,
+    reimburseOnly,
+    search,
+    typeFilter,
+    categoryFilter,
+    memberFilter,
+    ledgerFilter,
+  ]);
 
   const groupedByDate = useMemo(() => {
     const map = new Map<string, { items: TransactionRecord[]; income: number; expense: number }>();
@@ -154,10 +185,12 @@ export function TransactionListView({
   );
 
   const availableCategories = useMemo(() => {
-    if (typeFilter === 'income') return [...INCOME_CATEGORIES];
-    if (typeFilter === 'expense') return [...EXPENSE_CATEGORIES];
-    return [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES];
-  }, [typeFilter]);
+    const inc = getActiveIncomeCategories(settings);
+    const exp = getActiveExpenseCategories(settings);
+    if (typeFilter === 'income') return inc;
+    if (typeFilter === 'expense') return exp;
+    return Array.from(new Set([...exp, ...inc]));
+  }, [typeFilter, settings]);
 
   const handlePostRecurring = async (bill: RecurringBillRecord) => {
     setPostingId(bill.id);
@@ -468,6 +501,22 @@ export function TransactionListView({
                 ))}
               </select>
 
+              {(openReimburseItems.length > 0 || reimburseOnly) && (
+                <button
+                  type="button"
+                  onClick={() => setReimburseOnly((v) => !v)}
+                  className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                    reimburseOnly
+                      ? 'bg-[#B45309] border-[#B45309] text-white'
+                      : 'bg-[#FEF3DF] border-[#F5D6A0] text-[#B45309]'
+                  }`}
+                >
+                  {reimburseOnly
+                    ? `待报销/待收回（${openReimburseItems.length}）×`
+                    : `待报销/待收回 ${openReimburseItems.length}笔 · ${formatMoney(openReimburseTotal, settings.hideAmounts)}`}
+                </button>
+              )}
+
               <select
                 value={ledgerFilter}
                 onChange={(e) => setLedgerFilter(e.target.value)}
@@ -681,6 +730,36 @@ export function TransactionListView({
                                 </button>
                               )}
                             </div>
+
+                            {item.reimburseStatus && item.reimburseStatus !== 'none' && (() => {
+                              const meta = getReimburseMeta(item.reimburseStatus);
+                              const isOpen =
+                                item.reimburseStatus === 'reimburse_pending' ||
+                                item.reimburseStatus === 'lent_pending';
+                              return (
+                                <div className="mt-1.5 flex items-center gap-2 flex-wrap">
+                                  <span
+                                    className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-semibold ${meta.tone}`}
+                                  >
+                                    {meta.shortLabel}
+                                  </span>
+                                  {isOpen && onQuickSettleReimburse && !selectMode && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onQuickSettleReimburse(item);
+                                      }}
+                                      className="text-[11px] font-semibold text-[#146546] hover:underline cursor-pointer"
+                                    >
+                                      {item.reimburseStatus === 'reimburse_pending'
+                                        ? '标记已报销'
+                                        : '标记已收回'}
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })()}
 
                             {item.note && (
                               <p className="mt-1 text-xs text-[#4C5953] line-clamp-2">
