@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.8.0';
-export const APP_VERSION_CODE = 10800;
-export const APP_SEMVER = '1.8.0';
+export const APP_VERSION = 'v1.8.1';
+export const APP_VERSION_CODE = 10801;
+export const APP_SEMVER = '1.8.1';
 export const APP_BUILD_DATE = '2027-01-01';
 
 export interface VersionEntry {
@@ -11,6 +11,17 @@ export interface VersionEntry {
 }
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.8.1',
+    date: '2027-01-01',
+    title: '强化银行 App 动账提醒优先抓取、取消首页“短信”字样、在“自动识别”后显示资金来源/去向',
+    notes: [
+      '首页“最近流水”取消“短信”字样：保留日期、类别及提取到的对方单位，界面更清爽',
+      '流水明细在“自动识别”后面直接显示资金流向：收入显示“自动识别，来源：单位名称”，支出显示“自动识别，去向：单位名称”（兼容历史旧账单自动整理展示）；若老记录仅来自未含对方单位的短信，会诚实标出“短信未附对方单位”',
+      '强化银行 App 动账提醒 > 银行短信优先级：同步时先主动读取通知栏里未划掉的银行/微信/支付宝动账提醒，再以短信补位；跨通道去重与升级窗口扩至 24 小时，任何后到的银行 App 或微信/支付宝动账通知都会自动覆盖升级先前的短信记录并补全对方单位',
+      '扩充对方单位识别规则与卡尾号匹配（支持“账户5286”“尾号5286”等写法），并同步兼容智能记忆和统计页的对方单位排行',
+    ],
+  },
   {
     version: 'v1.8.0',
     date: '2027-01-01',

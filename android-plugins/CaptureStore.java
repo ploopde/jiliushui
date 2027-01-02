@@ -26,8 +26,8 @@ public final class CaptureStore {
     private static final int MAX_FINGERPRINTS = 120;
     private static final int MAX_DIAG_LOG = 16;
     private static final int MAX_SCANNED_SMS_IDS = 180;
-    private static final long DEDUP_WINDOW_MS = 30L * 60L * 1000L; // 30 minutes
-    private static final long EXACT_DEDUP_WINDOW_MS = 60L * 60L * 1000L; // 60 minutes
+    private static final long DEDUP_WINDOW_MS = 24L * 60L * 60L * 1000L; // 24 hours cross-channel upgrade window
+    private static final long EXACT_DEDUP_WINDOW_MS = 24L * 60L * 60L * 1000L; // 24 hours
 
     // IMPORTANT: (?:,\d{3})+ avoids truncating 4+ digit numbers like 1600 into 160
     private static final String AMOUNT_NUM = "(\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)";
@@ -340,9 +340,10 @@ public final class CaptureStore {
                     }
                     String prevSource = fp.optString("source", "sms");
                     boolean isCrossChannel = !safeSource.equals(prevSource);
-                    boolean isBankOrSmsRepeat = ("sms".equals(safeSource) || "bank".equals(safeSource))
-                            && ("sms".equals(prevSource) || "bank".equals(prevSource));
-                    if (isCrossChannel || isBankOrSmsRepeat) {
+                    boolean isSameBankOrSmsRepeat = safeSource.equals(prevSource)
+                            && ("sms".equals(safeSource) || "bank".equals(safeSource))
+                            && age <= 30L * 60L * 1000L;
+                    if (isCrossChannel || isSameBankOrSmsRepeat) {
                         isDuplicate = true;
                         matchedId = fp.optString("itemId", "");
                         matchedSource = prevSource;
@@ -357,7 +358,7 @@ public final class CaptureStore {
             if (isDuplicate) {
                 dedupCount++;
                 int newPriority = sourcePriority(safeSource);
-                boolean upgradesSmsToBank = "bank".equals(safeSource) && "sms".equals(matchedSource);
+                boolean upgradesSmsToBank = !"sms".equals(safeSource) && "sms".equals(matchedSource);
                 boolean addsCounterparty = newHasCounterparty && !matchedHasCounterparty && !"sms".equals(safeSource);
                 boolean newIsRicher = upgradesSmsToBank
                         || addsCounterparty
@@ -380,8 +381,8 @@ public final class CaptureStore {
                             break;
                         }
                     }
-                    // If the earlier SMS was already pulled out of queue, still deliver this richer bank alert
-                    // so JS-side dedup can enrich the existing SMS record with 对方账户!
+                    // If the earlier SMS was already pulled out of queue, still deliver this richer bank/wallet alert
+                    // so JS-side dedup can upgrade the existing SMS record with source='bank' and 对方单位!
                     if (!replacedInQueue && (upgradesSmsToBank || addsCounterparty)) {
                         JSONObject upgraded = new JSONObject();
                         upgraded.put("id", UUID.randomUUID().toString());

@@ -23,8 +23,9 @@ import {
   Zap,
 } from 'lucide-react';
 import { HouseholdSettings, TransactionRecord } from '../types';
-import { EMPTY_IMAGE_URL, SOURCE_LABELS } from '../constants';
+import { EMPTY_IMAGE_URL } from '../constants';
 import { formatMoney, formatShortDate } from '../lib/format';
+import { extractCounterpartyFromNote } from '../lib/counterpartyMemory';
 import { APP_VERSION } from '../version';
 import { CategoryIcon } from './CategoryIcon';
 
@@ -625,8 +626,16 @@ export function HomeView({
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-[#16211C] truncate">{item.title}</p>
                   <p className="text-xs text-[#52615A] mt-0.5 truncate">
-                    {formatShortDate(item.date, true)}
-                    {item.title !== item.category ? ` · ${item.category}` : ''} · {SOURCE_LABELS[item.source] || item.source}
+                    {(() => {
+                      const cp = extractCounterpartyFromNote(item.note);
+                      return [
+                        formatShortDate(item.date, true),
+                        item.title !== item.category ? item.category : '',
+                        cp,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ');
+                    })()}
                   </p>
                 </div>
                 <span

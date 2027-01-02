@@ -22,7 +22,7 @@ function norm(s: string | undefined): string {
 }
 
 function extractCardTail(text: string): string {
-  const m = text.match(/尾号\s*(\d{4})|\((\d{4})\)/);
+  const m = text.match(/(?:尾号|账户|卡号)\s*[*＊•·]?\s*(\d{4})|\((\d{4})\)/);
   return m?.[1] || m?.[2] || '';
 }
 
@@ -185,15 +185,21 @@ export interface DedupUpgrade {
 
 export function extractCounterpartyLabel(note: string | undefined): string {
   if (!note) return '';
-  const m = note.match(/对方\s*[:：]\s*([^·|;\n]{2,42})/);
+  const m = note.match(/(?:对方单位|对方|来源|去向)\s*[:：]\s*([^·|;，,\n]{2,42})/);
   return m?.[1]?.trim() || '';
 }
 
-export function mergeCounterpartyIntoNote(existingNote: string | undefined, incomingNote: string | undefined): string {
+export function mergeCounterpartyIntoNote(
+  existingNote: string | undefined,
+  incomingNote: string | undefined,
+  txType: EntryType = 'expense'
+): string {
   const cur = (existingNote || '').trim();
   const cp = extractCounterpartyLabel(incomingNote);
-  if (!cp) return cur || (incomingNote || '').trim();
-  if (cur.includes(cp)) return cur;
+  const incomingParts = (incomingNote || '')
+    .split(/\s*·\s*/)
+    .map((p) => p.trim())
+    .filter(Boolean);
 
   const parts = cur
     .split(/\s*·\s*/)
@@ -201,11 +207,7 @@ export function mergeCounterpartyIntoNote(existingNote: string | undefined, inco
     .filter(Boolean);
 
   // Replace generic "短信通知" prefix with richer incoming bank prefix if available
-  const incomingParts = (incomingNote || '')
-    .split(/\s*·\s*/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-  const bankPrefix = incomingParts.find((p) => /银行|动账/.test(p) && !p.startsWith('对方'));
+  const bankPrefix = incomingParts.find((p) => /银行|动账/.test(p) && !/(?:对方|来源|去向)/.test(p));
   if (bankPrefix) {
     const smsIdx = parts.findIndex((p) => p === '短信通知');
     const hasSpecificBank = parts.some((p) =>
@@ -219,12 +221,16 @@ export function mergeCounterpartyIntoNote(existingNote: string | undefined, inco
     }
   }
 
-  const cpTag = `对方：${cp}`;
+  if (!cp) return parts.join(' · ').slice(0, 300) || (incomingNote || '').trim();
+  if (cur.includes(cp)) return parts.join(' · ').slice(0, 300);
+
+  const flowLabel = txType === 'income' ? '来源' : '去向';
+  const flowSuffix = `${flowLabel}：${cp}`;
   const verifyIdx = parts.findIndex((p) => p.includes('自动识别'));
   if (verifyIdx >= 0) {
-    parts.splice(verifyIdx, 0, cpTag);
+    parts[verifyIdx] = `自动识别，${flowSuffix}`;
   } else {
-    parts.push(cpTag);
+    parts.push(`自动识别，${flowSuffix}`);
   }
   return parts.join(' · ').slice(0, 300);
 }
@@ -280,7 +286,7 @@ export function deduplicateDrafts<T extends DedupCandidate>(
           (Boolean(candCp) && !prevCp));
       if (shouldUpgrade) {
         upgradedKeys.add(key);
-        const nextNote = mergeCounterpartyIntoNote(pendingMatch.note, cand.note);
+        const nextNote = mergeCounterpartyIntoNote(pendingMatch.note, cand.note, cand.type);
         upgrades.push({
           targetType: 'pending',
           id: pendingMatch.id,
@@ -311,7 +317,7 @@ export function deduplicateDrafts<T extends DedupCandidate>(
           (Boolean(candCp) && !prevCp));
       if (shouldUpgrade) {
         upgradedKeys.add(key);
-        const nextNote = mergeCounterpartyIntoNote(txMatch.note, cand.note);
+        const nextNote = mergeCounterpartyIntoNote(txMatch.note, cand.note, cand.type);
         const upgradeSource =
           txMatch.source === 'sms' && sourcePriority(cand.source) > sourcePriority(txMatch.source)
             ? cand.source

@@ -268,7 +268,9 @@ public class AutoCapturePlugin extends Plugin {
 
     @PluginMethod
     public void syncCapturedEvents(PluginCall call) {
-        // Automatically scan any newly arrived bank SMS missed by live broadcast receivers
+        // Priority 1: pull any active bank/WeChat/Alipay notifications sitting in the notification shade first
+        LedgerNotificationListenerService.collectActiveNotifications(getContext());
+        // Priority 2: fallback bank SMS inbox scan for transactions missed by live app notifications
         scanRecentBankSmsInternal(3, false);
 
         JSONArray raw = CaptureStore.readAll(getContext());

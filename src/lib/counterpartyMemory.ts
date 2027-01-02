@@ -15,7 +15,7 @@ const RULES_KEY = 'jialiushui_cp_rules_v1';
 
 export function extractCounterpartyFromNote(note?: string): string {
   if (!note) return '';
-  const m = note.match(/对方\s*[:：]\s*([^·|;\n]{2,40})/);
+  const m = note.match(/(?:对方单位|对方|来源|去向)\s*[:：]\s*([^·|;，,\n]{2,40})/);
   return m?.[1]?.trim() || '';
 }
 

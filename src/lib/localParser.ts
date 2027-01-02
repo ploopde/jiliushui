@@ -52,9 +52,9 @@ function detectBankTag(line: string): string {
 }
 
 const COUNTERPARTY_LABEL_SRC =
-  '(?:对方账户|对方户名|对方名称|对方单位|对手户名|对手账户|收款单位|付款单位|收款账户|付款账户|收款方|付款方|收款人|付款人|转入方|转出方|汇款人|汇出方|交易对方)';
+  '(?:对方账户|对方户名|对方名称|对方单位|对手户名|对手账户|收款单位|付款单位|收款账户|付款账户|收款方|付款方|收款人|付款人|转入方|转出方|汇款人|汇出方|交易对方|交易对象|对方|商户名称|商户|来账|往账)';
 const NEXT_FIELD_STOP_SRC =
-  '(?:交易渠道|交易时间|交易类型|交易金额|动账类型|交易账号|交易卡号|账户余额|可用余额|活期余额|当前余额|余额|交易地点|交易摘要|摘要|附言|备注|用途|当前状态|流水号|订单号|商户单号|查看详情|账户管理|我要转账|活钱宝)';
+  '(?:交易渠道|交易时间|交易类型|交易金额|动账类型|交易账号|交易卡号|账户余额|可用余额|活期余额|当前余额|余额|交易地点|交易摘要|摘要|附言|备注|用途|当前状态|流水号|订单号|商户单号|查看详情|账户管理|我要转账|活钱宝|如需|详询|如有疑问)';
 
 function stripAccountNumberTokens(raw: string): string {
   return raw
@@ -110,10 +110,11 @@ export function extractCounterpartyUnit(rawText: string): string {
     }
   }
 
-  // Fallback for bank push phrasing like "向XXX转账" / "收到XXX转入"
+  // Fallback for bank push / SMS phrasing like "向XXX转账" / "收到XXX转入" / "在XXX消费" / "跨行转入自XXX"
   const pushPatterns = [
-    /(?:收到|由)\s*([\u4e00-\u9fffA-Za-z0-9·（）()]{2,26}?)\s*(?:转入|汇入|转来|付款|发来)/,
-    /(?:向|给)\s*([\u4e00-\u9fffA-Za-z0-9·（）()]{2,26}?)\s*(?:转账|汇款|转出|付款)/,
+    /(?:收到|由|来自|自)\s*([\u4e00-\u9fffA-Za-z0-9·（）()]{2,28}?)\s*(?:转入|汇入|转来|付款|发来|入账|代发)/,
+    /(?:向|给)\s*([\u4e00-\u9fffA-Za-z0-9·（）()]{2,28}?)\s*(?:转账|汇款|转出|付款|支付)/,
+    /(?:在|于)\s*([\u4e00-\u9fffA-Za-z0-9·（）()]{2,24}?)\s*(?:消费|付款|支出|支付|刷卡)/,
   ];
   for (const pp of pushPatterns) {
     const pm = normalized.match(pp);
@@ -121,7 +122,8 @@ export function extractCounterpartyUnit(rawText: string): string {
       const candidate = stripAccountNumberTokens(pm[1]);
       if (
         candidate.length >= 2 &&
-        !/^(?:您的|您|本人|我行|银行|借记卡|储蓄卡|信用卡|账户|对方|尾号)/.test(candidate)
+        !/^(?:您的|您|本人|我行|本行|银行|借记卡|储蓄卡|信用卡|账户|对方|尾号|网上|手机|银联|跨行|微信|支付宝)/.test(candidate) &&
+        !BANK_NAME_RE.test(candidate)
       ) {
         return candidate.slice(0, 40);
       }
@@ -999,7 +1001,7 @@ export function parseNotificationsLocally(
     if (/(\d{4}[-/年]\d{1,2}[-/月]\d{1,2})|(\d{1,2}月\d{1,2}日)/.test(seg)) confidence += 0.02;
     confidence = Math.min(0.98, Math.round(confidence * 100) / 100);
 
-    const cardTailMatch = seg.match(/尾号\s*(\d{4})/);
+    const cardTailMatch = seg.match(/(?:尾号|账户|卡号)\s*[*＊•·]?\s*(\d{4})/);
     const noteParts: string[] = [];
     if (bankTag) noteParts.push(bankTag + (cardTailMatch ? `(${cardTailMatch[1]})` : ''));
     else if (source === 'bank') noteParts.push(`银行动账${cardTailMatch ? `(${cardTailMatch[1]})` : ''}`);
@@ -1007,14 +1009,17 @@ export function parseNotificationsLocally(
     else if (source === 'alipay') noteParts.push('支付宝通知');
     else noteParts.push('短信通知');
 
-    // Place extracted counterparty unit name cleanly into 备注 (without account numbers)
-    if (counterparty) {
-      noteParts.push(`对方：${counterparty}`);
-    } else if (usefulDetail && !noteParts.some((p) => p.includes(usefulDetail))) {
-      noteParts.push(usefulDetail);
-    }
     if (txTime) noteParts.push(txTime);
-    noteParts.push('自动识别，请核实');
+
+    // Place extracted counterparty unit / flow directly AFTER "自动识别"
+    const flowLabel = type === 'income' ? '来源' : '去向';
+    if (counterparty) {
+      noteParts.push(`自动识别，${flowLabel}：${counterparty}`);
+    } else if (usefulDetail && !noteParts.some((p) => p.includes(usefulDetail))) {
+      noteParts.push(`自动识别，${flowLabel}：${usefulDetail}`);
+    } else {
+      noteParts.push('自动识别，请核实');
+    }
 
     drafts.push({
       type,

@@ -18,6 +18,54 @@ import java.util.Locale;
 
 public class LedgerNotificationListenerService extends NotificationListenerService {
 
+    private static volatile LedgerNotificationListenerService activeInstance = null;
+
+    /**
+     * Pull any currently active bank/wallet/SMS notifications still sitting in the shade
+     * so we prefer live bank app alerts over fallback SMS inbox scans.
+     */
+    public static int collectActiveNotifications(Context context) {
+        LedgerNotificationListenerService svc = activeInstance;
+        if (svc == null || context == null) return 0;
+        int addedCount = 0;
+        try {
+            StatusBarNotification[] active = svc.getActiveNotifications();
+            if (active == null || active.length == 0) return 0;
+            // First pass: bank / wechat / alipay alerts (priority > SMS)
+            for (StatusBarNotification sbn : active) {
+                if (sbn == null) continue;
+                String pkg = sbn.getPackageName();
+                if (pkg == null || pkg.equals(context.getPackageName())) continue;
+                String src = svc.classifySource(pkg, svc.extractCombinedText(sbn.getNotification()).combined);
+                if (src != null && !"sms".equals(src)) {
+                    if (svc.processStatusBarNotification(sbn)) addedCount++;
+                }
+            }
+            // Second pass: SMS notifications as fallback
+            for (StatusBarNotification sbn : active) {
+                if (sbn == null) continue;
+                String pkg = sbn.getPackageName();
+                if (pkg == null || pkg.equals(context.getPackageName())) continue;
+                String src = svc.classifySource(pkg, svc.extractCombinedText(sbn.getNotification()).combined);
+                if ("sms".equals(src)) {
+                    if (svc.processStatusBarNotification(sbn)) addedCount++;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return addedCount;
+    }
+
+    private static class ExtractedNotif {
+        final String title;
+        final String combined;
+
+        ExtractedNotif(String title, String combined) {
+            this.title = title;
+            this.combined = combined;
+        }
+    }
+
     private String classifySource(String pkg, String combinedText) {
         if (pkg == null) return null;
         String lower = pkg.toLowerCase(Locale.ROOT);
@@ -64,6 +112,7 @@ public class LedgerNotificationListenerService extends NotificationListenerServi
                 || lower.contains("webank")
                 || lower.contains("mybank")
                 || lower.contains("chinamworld")
+                || lower.contains("yitong")
                 || lower.contains("zhifu")
                 || lower.contains("paic")
                 || lower.contains("jdpay")
@@ -72,10 +121,11 @@ public class LedgerNotificationListenerService extends NotificationListenerServi
                 || lower.contains("unionpay")) {
             return "bank";
         }
-        // Fallback: if a system/wallet/bank notification explicitly carries bank/WeChat-pay text
+        // Fallback: if a system/OEM push or bank notification explicitly carries bank/WeChat-pay text
         if (combinedText != null && (combinedText.contains("动账")
                 || combinedText.contains("对方账户")
                 || combinedText.contains("对方户名")
+                || combinedText.contains("对方单位")
                 || combinedText.contains("中国银行")
                 || combinedText.contains("工商银行")
                 || combinedText.contains("建设银行")
@@ -83,9 +133,23 @@ public class LedgerNotificationListenerService extends NotificationListenerServi
                 || combinedText.contains("招商银行")
                 || combinedText.contains("交通银行")
                 || combinedText.contains("邮储银行")
+                || combinedText.contains("兴业银行")
+                || combinedText.contains("浦发银行")
+                || combinedText.contains("民生银行")
+                || combinedText.contains("光大银行")
+                || combinedText.contains("中信银行")
+                || combinedText.contains("平安银行")
+                || combinedText.contains("华夏银行")
+                || combinedText.contains("广发银行")
                 || combinedText.contains("中银")
-                || combinedText.contains("微信支付"))) {
-            return combinedText.contains("微信支付") ? "wechat" : "bank";
+                || combinedText.contains("借记卡")
+                || combinedText.contains("储蓄卡")
+                || combinedText.contains("信用卡")
+                || combinedText.contains("微信支付")
+                || combinedText.contains("支付宝"))) {
+            if (combinedText.contains("微信支付")) return "wechat";
+            if (combinedText.contains("支付宝")) return "alipay";
+            return "bank";
         }
         return null;
     }
@@ -99,26 +163,8 @@ public class LedgerNotificationListenerService extends NotificationListenerServi
         sb.append(piece);
     }
 
-    @Override
-    public void onListenerConnected() {
-        super.onListenerConnected();
-        CaptureStore.setServiceConnected(getApplicationContext(), true);
-    }
-
-    @Override
-    public void onListenerDisconnected() {
-        super.onListenerDisconnected();
-        CaptureStore.setServiceConnected(getApplicationContext(), false);
-    }
-
-    @Override
-    public void onNotificationPosted(StatusBarNotification sbn) {
-        if (sbn == null || sbn.getNotification() == null) return;
-        CaptureStore.recordSeen(getApplicationContext());
-        CaptureStore.setServiceConnected(getApplicationContext(), true);
-
-        String pkg = sbn.getPackageName();
-        Notification notification = sbn.getNotification();
+    private ExtractedNotif extractCombinedText(Notification notification) {
+        if (notification == null) return new ExtractedNotif("", "");
         Bundle extras = notification.extras;
 
         String title = "";
@@ -170,10 +216,53 @@ public class LedgerNotificationListenerService extends NotificationListenerServi
         String combined = title.isEmpty()
                 ? body
                 : (body.isEmpty() ? title : (title + "\n" + body));
-        if (combined.isEmpty()) return;
+        return new ExtractedNotif(title, combined);
+    }
+
+    @Override
+    public void onListenerConnected() {
+        super.onListenerConnected();
+        activeInstance = this;
+        CaptureStore.setServiceConnected(getApplicationContext(), true);
+        // Immediately capture any bank/wallet notifications already sitting in the shade
+        collectActiveNotifications(getApplicationContext());
+    }
+
+    @Override
+    public void onListenerDisconnected() {
+        super.onListenerDisconnected();
+        if (activeInstance == this) activeInstance = null;
+        CaptureStore.setServiceConnected(getApplicationContext(), false);
+    }
+
+    @Override
+    public void onDestroy() {
+        if (activeInstance == this) activeInstance = null;
+        super.onDestroy();
+    }
+
+    @Override
+    public void onNotificationPosted(StatusBarNotification sbn) {
+        activeInstance = this;
+        if (sbn == null || sbn.getNotification() == null) return;
+        String pkg = sbn.getPackageName();
+        if (pkg != null && pkg.equals(getPackageName())) return;
+        CaptureStore.recordSeen(getApplicationContext());
+        CaptureStore.setServiceConnected(getApplicationContext(), true);
+        processStatusBarNotification(sbn);
+    }
+
+    private boolean processStatusBarNotification(StatusBarNotification sbn) {
+        if (sbn == null || sbn.getNotification() == null) return false;
+        String pkg = sbn.getPackageName();
+        if (pkg == null || pkg.equals(getPackageName())) return false;
+
+        ExtractedNotif extracted = extractCombinedText(sbn.getNotification());
+        String combined = extracted.combined;
+        if (combined.isEmpty()) return false;
 
         String source = classifySource(pkg, combined);
-        if (source == null) return;
+        if (source == null) return false;
 
         String label = "通知";
         if ("wechat".equals(source)) label = "微信支付/红包";
@@ -182,11 +271,10 @@ public class LedgerNotificationListenerService extends NotificationListenerServi
         else if ("sms".equals(source)) label = "银行短信";
 
         if (!CaptureStore.looksFinancial(combined)) {
-            // Only log skipped notifications if they actually look bank/wallet related (keeps diag clean)
             if (CaptureStore.hasFinancialHint(combined)) {
                 CaptureStore.recordDiag(getApplicationContext(), source, label, "未含金额", combined);
             }
-            return;
+            return false;
         }
 
         boolean added = CaptureStore.append(
@@ -194,13 +282,14 @@ public class LedgerNotificationListenerService extends NotificationListenerServi
                 pkg,
                 label,
                 source,
-                title,
+                extracted.title,
                 combined,
                 sbn.getPostTime()
         );
         if (added && CaptureStore.isNotifyQuickJumpEnabled(getApplicationContext())) {
             postQuickJumpNotification(getApplicationContext(), label);
         }
+        return added;
     }
 
     private void postQuickJumpNotification(Context ctx, String sourceLabel) {
