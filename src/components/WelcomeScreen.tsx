@@ -1,13 +1,20 @@
 import { useState } from 'react';
-import { ChevronLeft, ShieldCheck, Smartphone } from 'lucide-react';
+import { ChevronLeft, Lock, ShieldCheck, Smartphone } from 'lucide-react';
 import { AppTab } from '../types';
+import { hashAppPin } from '../lib/appLock';
 import { APP_VERSION } from '../version';
 import { FeatureIntroSection } from './FeatureIntroSection';
 import { HuaweiInstallModal, isHuaweiDevice } from './HuaweiInstallGuide';
 
+export interface InitialLockConfig {
+  mode: 'pin';
+  pinHash: string;
+  hint: string;
+}
+
 interface WelcomeScreenProps {
   onSignIn: () => Promise<void>;
-  onUseLocal: () => void;
+  onUseLocal: (lockConfig?: InitialLockConfig) => void;
   isNativeApp?: boolean;
   isPreview?: boolean;
   onBackToHome?: () => void;
@@ -25,6 +32,11 @@ export function WelcomeScreen({
   error,
 }: WelcomeScreenProps) {
   const [loading, setLoading] = useState(false);
+  const [showPinSetup, setShowPinSetup] = useState(false);
+  const [pin, setPin] = useState('');
+  const [pinConfirm, setPinConfirm] = useState('');
+  const [pinHint, setPinHint] = useState('');
+  const [pinErr, setPinErr] = useState('');
   const [showHuaweiGuide, setShowHuaweiGuide] = useState(false);
   const [guideToast, setGuideToast] = useState('');
   const huaweiDetected = isHuaweiDevice();
@@ -41,6 +53,20 @@ export function WelcomeScreen({
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleStartWithPin = async () => {
+    if (!/^\d{4}$/.test(pin)) {
+      setPinErr('请输入 4 位纯数字密码');
+      return;
+    }
+    if (pin !== pinConfirm) {
+      setPinErr('两次输入的密码不一致');
+      return;
+    }
+    setPinErr('');
+    const pinHash = await hashAppPin(pin);
+    onUseLocal({ mode: 'pin', pinHash, hint: pinHint.trim().slice(0, 30) });
   };
 
   return (
@@ -70,11 +96,17 @@ export function WelcomeScreen({
 
           <button
             type="button"
-            onClick={isPreview && onBackToHome ? onBackToHome : isNativeApp ? onUseLocal : handleLogin}
+            onClick={
+              isPreview && onBackToHome
+                ? onBackToHome
+                : isNativeApp
+                  ? () => onUseLocal()
+                  : handleLogin
+            }
             disabled={loading}
             className="min-h-[36px] px-3.5 rounded-xl bg-[#1B6B50] text-white text-xs font-semibold hover:bg-[#14533E] transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer"
           >
-            {isPreview ? '返回首页' : loading ? '登录中…' : '立即开始'}
+            {isPreview ? '返回首页' : loading ? '登录中…' : '免密进入'}
           </button>
         </header>
 
@@ -111,11 +143,71 @@ export function WelcomeScreen({
                 <div className="space-y-2.5">
                   <button
                     type="button"
-                    onClick={onUseLocal}
+                    onClick={() => onUseLocal()}
                     className="w-full min-h-[48px] px-5 py-3 rounded-2xl bg-[#1B6B50] text-white text-sm font-semibold hover:bg-[#14533E] shadow-[0_12px_24px_-12px_rgba(27,107,80,0.65)] active:scale-[0.99] transition-all cursor-pointer"
                   >
-                    免登录直接使用（存在本机）
+                    免密直接进入（适合长辈，打开即用）
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowPinSetup((v) => !v);
+                      setPinErr('');
+                    }}
+                    className="w-full min-h-[46px] px-5 py-3 rounded-2xl bg-white border border-[#BFD2C7] text-[#14533E] text-sm font-semibold hover:bg-[#F3F8F5] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Lock className="w-4 h-4 shrink-0" />
+                    设置 4 位密码进入（保护个人账本）
+                  </button>
+                  {showPinSetup && (
+                    <div className="rounded-2xl border border-[#C2D6CB] bg-[#F5F9F6] p-3.5 space-y-2.5 text-left">
+                      <p className="text-xs font-semibold text-[#14533E]">
+                        设置启动密码（之后每次打开或退出重登都需要验证）
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={4}
+                          value={pin}
+                          onChange={(e) => {
+                            setPin(e.target.value.replace(/\D/g, '').slice(0, 4));
+                            setPinErr('');
+                          }}
+                          placeholder="输入 4 位数字密码"
+                          className="min-h-[38px] px-3 rounded-xl border border-[#C3D8CD] bg-white text-xs tabular-nums outline-none"
+                        />
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={4}
+                          value={pinConfirm}
+                          onChange={(e) => {
+                            setPinConfirm(e.target.value.replace(/\D/g, '').slice(0, 4));
+                            setPinErr('');
+                          }}
+                          placeholder="再次确认 4 位密码"
+                          className="min-h-[38px] px-3 rounded-xl border border-[#C3D8CD] bg-white text-xs tabular-nums outline-none"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        maxLength={30}
+                        value={pinHint}
+                        onChange={(e) => setPinHint(e.target.value)}
+                        placeholder="可选：密码提示（如：门牌号，防遗忘）"
+                        className="w-full min-h-[38px] px-3 rounded-xl border border-[#C3D8CD] bg-white text-xs outline-none"
+                      />
+                      {pinErr && <p className="text-xs font-medium text-[#B42318]">{pinErr}</p>}
+                      <button
+                        type="button"
+                        onClick={handleStartWithPin}
+                        className="w-full min-h-[40px] rounded-xl bg-[#15805D] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        设好密码并进入账本
+                      </button>
+                    </div>
+                  )}
                   {!isNativeApp && (
                     <button
                       type="button"

@@ -86,18 +86,85 @@ function chineseNumberToFloat(raw: string): number {
   return Math.round((total + frac) * 100) / 100;
 }
 
-function extractVoiceAmount(text: string): number {
-  const numMatch = text.match(/(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?\s*(?:元|块|毛|角)?/);
-  if (numMatch?.[0]) {
-    const cleaned = numMatch[0].replace(/,/g, '').replace(/[元块毛角]/g, '');
-    const n = Number(cleaned);
-    if (Number.isFinite(n) && n > 0 && n <= 100000000) return Math.round(n * 100) / 100;
+function singleCnDigit(ch: string | undefined): number {
+  if (!ch) return 0;
+  if (/^\d$/.test(ch)) return Number(ch);
+  return ch in CN_DIGITS ? CN_DIGITS[ch] : 0;
+}
+
+const NON_MONEY_DATE_TIME_RE =
+  /(?:\d{4}\s*年(?:\s*\d{1,2}\s*月)?(?:\s*\d{1,2}\s*[日号])?|\d{1,2}\s*月\s*\d{1,2}\s*[日号]?|\d{1,2}\s*[:：]\s*\d{2}|\d+\s*[点时]\s*(?:\d+\s*分)?)/g;
+
+const NON_MONEY_QTY_RE =
+  /(?:(?:\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千万]+)\s*(?:斤半|公斤|千克|毫克|斤|两|克|kg|g|ml|升|个|只|条|双|件|套|箱|袋|盒|瓶|包|杯|碗|份|张|台|辆|次|天|周|个月|年|小时|分钟|公里|千米|米|厘米|平米|平方米|平方|度|岁|号|楼|室)|(?:尾号|卡号|后四位|单号)\s*\d+)/gi;
+
+function parseSpokenFraction(jiaoRaw?: string, fenRaw?: string, zeroFenRaw?: string): number {
+  if (zeroFenRaw !== undefined) {
+    return singleCnDigit(zeroFenRaw) / 100;
   }
-  const cnMatch = text.match(/([零〇一二两三四五六七八九十百千万]+[元块]?[零〇一二两三四五六七八九毛角分]*)/);
-  if (cnMatch?.[1]) {
-    const val = chineseNumberToFloat(cnMatch[1]);
+  const jiao = jiaoRaw !== undefined ? singleCnDigit(jiaoRaw) : 0;
+  const fen = fenRaw !== undefined ? singleCnDigit(fenRaw) : 0;
+  return jiao / 10 + fen / 100;
+}
+
+function extractVoiceAmount(text: string): number {
+  // Mask out dates, clock times, phone/card tail digits, and quantities/weights (e.g. "8斤", "15斤", "3月5号")
+  const sanitized = text
+    .replace(NON_MONEY_DATE_TIME_RE, ' ')
+    .replace(NON_MONEY_QTY_RE, ' ');
+
+  // 1. Arabic decimal explicitly followed by 元/块 (e.g. "452.34元", "35.5块")
+  const decCurrencyMatches = Array.from(
+    sanitized.matchAll(/(\d{1,3}(?:,\d{3})+|\d+)\.(\d{1,2})\s*(?:块钱|块|元)/g)
+  );
+  if (decCurrencyMatches.length > 0) {
+    const last = decCurrencyMatches[decCurrencyMatches.length - 1];
+    const val = Number(`${last[1].replace(/,/g, '')}.${last[2]}`);
+    if (Number.isFinite(val) && val > 0 && val <= 100000000) {
+      return Math.round(val * 100) / 100;
+    }
+  }
+
+  // 2. Mixed Arabic + spoken Chinese currency (e.g. "452块3毛4", "35块5", "10块零5分", "68元")
+  const mixedSpokenMatches = Array.from(
+    sanitized.matchAll(
+      /(\d{1,3}(?:,\d{3})+|\d+)\s*(?:块钱|块|元)(?:\s*(?:[零〇]\s*([0-9零〇一二两三四五六七八九])\s*分|([0-9零〇一二两三四五六七八九])\s*(?:毛|角)(?:\s*([0-9零〇一二两三四五六七八九])\s*分?)?|([0-9零〇一二两三四五六七八九])(?!\d)))?/g
+    )
+  );
+  if (mixedSpokenMatches.length > 0) {
+    const m = mixedSpokenMatches[mixedSpokenMatches.length - 1];
+    const intVal = Number(m[1].replace(/,/g, ''));
+    const frac = parseSpokenFraction(m[3] ?? m[5], m[4], m[2]);
+    const val = Math.round((intVal + frac) * 100) / 100;
+    if (Number.isFinite(val) && val > 0 && val <= 100000000) {
+      return val;
+    }
+  }
+
+  // 3. Pure Chinese currency/magnitude (e.g. "两百元", "两百五", "一千二", "三十五块八毛五")
+  const cnCurrencyMatches = Array.from(
+    sanitized.matchAll(
+      /([零〇一二两三四五六七八九十百千万]+\s*(?:块钱|块|元)\s*(?:[零〇]?[零〇一二两三四五六七八九]\s*(?:毛|角)?(?:\s*[零〇一二两三四五六七八九]\s*分?)?)?|[零〇一二两三四五六七八九]*[十百千万][零〇一二两三四五六七八九十百千万]*)/g
+    )
+  );
+  for (let i = cnCurrencyMatches.length - 1; i >= 0; i--) {
+    const rawCn = cnCurrencyMatches[i][1].replace(/块钱/g, '块').replace(/\s+/g, '');
+    const val = chineseNumberToFloat(rawCn);
     if (val > 0 && val <= 100000000) return val;
   }
+
+  // 4. Fallback: trailing Arabic number in the sanitized text (e.g. "买羊肉8斤，452.34")
+  const bareNumbers = Array.from(
+    sanitized.matchAll(/(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?/g)
+  );
+  for (let i = bareNumbers.length - 1; i >= 0; i--) {
+    const raw = bareNumbers[i][0].replace(/,/g, '');
+    const n = Number(raw);
+    if (Number.isFinite(n) && n > 0 && n <= 100000000) {
+      return Math.round(n * 100) / 100;
+    }
+  }
+
   return 0;
 }
 
@@ -111,7 +178,7 @@ function extractVoiceDate(text: string, refToday: string): string {
   if (/前天/.test(text)) return shiftDays(refToday, -2);
   if (/昨天/.test(text)) return shiftDays(refToday, -1);
   if (/今天/.test(text)) return refToday;
-  const md = text.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*日?/);
+  const md = text.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?/);
   if (md) {
     const baseYear = Number(refToday.slice(0, 4));
     const m = Number(md[1]);
@@ -138,20 +205,28 @@ function detectVoiceCategory(type: EntryType, text: string): string {
     if (/副业|兼职|经营|货款/.test(text)) return '经营副业';
     return '其他收入';
   }
-  if (/买菜|菜场|菜市|排骨|猪肉|超市|水果|盒马|永辉|生鲜/.test(text)) return '买菜做饭';
-  if (/外卖|吃饭|午餐|晚餐|早餐|早饭|午饭|晚饭|餐厅|饭店|奶茶|咖啡|火锅|面馆/.test(text)) return '餐饮外卖';
-  if (/打车|滴滴|地铁|公交|高铁|火车|加油|停车|高速|出租/.test(text)) return '坐车交通';
+  if (
+    /买菜|菜场|菜市|排骨|猪肉|羊肉|牛肉|鸡肉|鸭肉|鹅肉|肉类|海鲜|鱼|虾|螃蟹|鸡蛋|鸭蛋|豆腐|蔬菜|青菜|白菜|土豆|西红柿|大米|白面|面粉|食用油|粮油|调料|葱姜蒜|超市|水果|盒马|永辉|生鲜/.test(
+      text
+    )
+  ) {
+    return '买菜做饭';
+  }
+  if (/外卖|吃饭|午餐|晚餐|早餐|早饭|午饭|晚饭|餐厅|饭店|奶茶|咖啡|火锅|面馆|请客|夜宵|烧烤|饺子|包子/.test(text)) {
+    return '餐饮外卖';
+  }
+  if (/打车|滴滴|地铁|公交|高铁|火车|加油|停车|高速|出租|车费|油费/.test(text)) return '坐车交通';
   if (/房贷|房租|月供/.test(text)) return '住房房贷';
   if (/水费|电费|燃气|话费|宽带|物业|供暖/.test(text)) return '水电网气';
   if (/学费|培训|书本|学校|辅导|教育|补习/.test(text)) return '孩子教育';
   if (/奶粉|纸尿裤|玩具|母婴|育儿/.test(text)) return '母婴育儿';
-  if (/医院|药店|看病|买药|体检|牙科|挂号/.test(text)) return '医疗健康';
+  if (/医院|药店|看病|买药|开药|体检|牙科|牙医|挂号|打针|住院/.test(text)) return '医疗健康';
   if (/装修|家具|家电|五金/.test(text)) return '装修家居';
   if (/旅游|酒店|机票|门票|携程/.test(text)) return '旅游出行';
   if (/红包|随礼|份子|礼物|聚餐/.test(text)) return '人情往来';
   if (/衣服|鞋子|化妆品|理发|美妆/.test(text)) return '服饰美妆';
   if (/买房|首付|契税/.test(text)) return '买房大额';
-  if (/日用|纸巾|洗衣液|淘宝|京东|拼多多|百货/.test(text)) return '日用百货';
+  if (/日用|纸巾|抽纸|洗衣液|洗发水|牙膏|淘宝|京东|拼多多|百货/.test(text)) return '日用百货';
   return '其他支出';
 }
 

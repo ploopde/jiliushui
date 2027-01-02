@@ -64,6 +64,11 @@ interface AutoCapturePluginInterface {
   openAppDetailsSettings(): Promise<void>;
   requestSmsPermission(): Promise<{ granted: boolean }>;
   requestMicPermission(): Promise<{ granted: boolean }>;
+  getSpeechCapabilities(): Promise<{
+    micPermissionGranted: boolean;
+    hasSystemSpeech: boolean;
+    recognizerAvailable: boolean;
+  }>;
   startNativeSpeechInput(): Promise<{ text?: string; cancelled?: boolean }>;
   syncCapturedEvents(): Promise<{ events: CapturedRawEvent[] }>;
   clearQueue(): Promise<void>;
@@ -224,6 +229,26 @@ export async function requestAndroidMicPermission(): Promise<boolean> {
     return Boolean(res?.granted);
   } catch {
     return false;
+  }
+}
+
+export async function getAndroidSpeechCapabilities(): Promise<{
+  micPermissionGranted: boolean;
+  hasSystemSpeech: boolean;
+  recognizerAvailable: boolean;
+}> {
+  if (!isNativeAndroid()) {
+    return { micPermissionGranted: false, hasSystemSpeech: false, recognizerAvailable: false };
+  }
+  try {
+    const res = await NativeAutoCapture.getSpeechCapabilities();
+    return {
+      micPermissionGranted: Boolean(res?.micPermissionGranted),
+      hasSystemSpeech: Boolean(res?.hasSystemSpeech),
+      recognizerAvailable: Boolean(res?.recognizerAvailable),
+    };
+  } catch {
+    return { micPermissionGranted: true, hasSystemSpeech: false, recognizerAvailable: false };
   }
 }
 

@@ -66,7 +66,7 @@ import {
   todayIso,
 } from './lib/format';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { WelcomeScreen } from './components/WelcomeScreen';
+import { InitialLockConfig, WelcomeScreen } from './components/WelcomeScreen';
 import { HomeView } from './components/HomeView';
 import { TransactionListView } from './components/TransactionListView';
 import { GroupSplitView } from './components/GroupSplitView';
@@ -74,6 +74,7 @@ import { PendingInboxView } from './components/PendingInboxView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { SettingsSection, SettingsView } from './components/SettingsView';
 import { EntryDraftPrefill, LedgerEntrySheet } from './components/LedgerEntrySheet';
+import { TransactionDetailModal } from './components/TransactionDetailModal';
 import { AccountsModal } from './components/AccountsModal';
 import { QuickVoiceModal } from './components/QuickVoiceModal';
 import { AppLockGate } from './components/AppLockGate';
@@ -118,6 +119,8 @@ import {
 } from './lib/autoCaptureBridge';
 import { parseNotificationsLocally } from './lib/localParser';
 import { DedupUpgrade, deduplicateDrafts } from './lib/dedup';
+
+const LOGGED_OUT_KEY = 'jialiushui_logged_out_v1';
 
 function makeDefaultSettings(uid: string): HouseholdSettings {
   const preset = FAMILY_TYPE_OPTIONS[0];
@@ -193,11 +196,19 @@ function LedgerApp() {
 
   const [unlocked, setUnlocked] = useState(false);
   const [hasUnlockedOnce, setHasUnlockedOnce] = useState(false);
+  const [loggedOut, setLoggedOut] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(LOGGED_OUT_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   const lockInitCheckedRef = useRef(false);
   const hiddenAtRef = useRef<number>(0);
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSection | null>(null);
   const autoRecurringDoneRef = useRef(false);
 
+  const [detailTx, setDetailTx] = useState<TransactionRecord | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<TransactionRecord | null>(null);
   const [entryPrefill, setEntryPrefill] = useState<EntryDraftPrefill | null>(null);
@@ -531,6 +542,7 @@ function LedgerApp() {
   const handleLockNow = () => {
     const cur = settingsRef.current;
     if (!cur || !shouldRequireUnlockOnOpen(cur.appLockMode, cur.appLockPinHash)) return;
+    setDetailTx(null);
     setSheetOpen(false);
     setVoiceOpen(false);
     setAccountsOpen(false);
@@ -707,7 +719,30 @@ function LedgerApp() {
     return filtered.length > 0 ? filtered : activeExpenseCats.slice(0, 4);
   }, [activeSettings?.familyType, activeExpenseCats]);
 
-  const handleUseLocal = () => {
+  const clearLoggedOutState = () => {
+    try {
+      localStorage.removeItem(LOGGED_OUT_KEY);
+    } catch {
+      // ignore
+    }
+    setLoggedOut(false);
+    setUnlocked(true);
+    setHasUnlockedOnce(true);
+  };
+
+  const handleUseLocal = (lockConfig?: InitialLockConfig) => {
+    if (lockConfig) {
+      const localDb = loadLocalDb();
+      localDb.settings = {
+        ...localDb.settings,
+        appLockMode: lockConfig.mode,
+        appLockPinHash: lockConfig.pinHash,
+        appLockHint: lockConfig.hint,
+      };
+      saveLocalDb(localDb);
+      lockInitCheckedRef.current = true;
+    }
+    clearLoggedOutState();
     setAppMode('local');
     setSavedAppMode('local');
   };
@@ -716,6 +751,7 @@ function LedgerApp() {
     setAuthError(null);
     try {
       await signInWithGoogle();
+      clearLoggedOutState();
       setAppMode('cloud');
       setSavedAppMode('cloud');
     } catch (err) {
@@ -724,18 +760,26 @@ function LedgerApp() {
   };
 
   const handleSignOut = async () => {
+    setDetailTx(null);
+    setSheetOpen(false);
+    setVoiceOpen(false);
+    setAccountsOpen(false);
+    setGoalsOpen(false);
+
     if (localMode) {
-      if (!isNativeApp) {
-        setAppMode(null);
-        setSavedAppMode(null);
+      try {
+        localStorage.setItem(LOGGED_OUT_KEY, '1');
+      } catch {
+        // ignore
       }
-      setTab('ledger');
+      setLoggedOut(true);
+      setUnlocked(false);
       return;
     }
     await signOutUser();
     setAppMode(null);
     setSavedAppMode(null);
-    setTab('ledger');
+    setTab('home');
   };
 
   const handleUpdateSettings = async (patch: Partial<HouseholdSettings>) => {
@@ -1586,27 +1630,33 @@ function LedgerApp() {
 
   const isAppLocked = Boolean(
     settings &&
-      !unlocked &&
-      shouldRequireUnlockOnOpen(settings.appLockMode, settings.appLockPinHash)
+      (loggedOut ||
+        (!unlocked && shouldRequireUnlockOnOpen(settings.appLockMode, settings.appLockPinHash)))
   );
 
-  // On cold start, avoid mounting sensitive ledger DOM until the lock is cleared once
-  if (isAppLocked && !hasUnlockedOnce && settings) {
+  // On cold start or after explicit Exit, avoid mounting sensitive ledger DOM until unlocked/entered
+  if (isAppLocked && (!hasUnlockedOnce || loggedOut) && settings) {
     return (
       <AppLockGate
         mode={settings.appLockMode || 'off'}
         pinHash={settings.appLockPinHash}
         hint={settings.appLockHint}
         householdName={settings.householdName}
-        onUnlock={() => {
-          setUnlocked(true);
-          setHasUnlockedOnce(true);
+        isLoggedOut={loggedOut}
+        onUnlock={clearLoggedOutState}
+        onEnablePinAndUnlock={async (pinHash, hint) => {
+          await handleUpdateSettings({
+            appLockMode: 'pin',
+            appLockPinHash: pinHash,
+            appLockHint: hint,
+          });
+          clearLoggedOutState();
+          showToast('已启用 4 位数字密码锁');
         }}
         onDisableLockAfterForgot={() => {
           handleUpdateSettings({ appLockMode: 'off', appLockPinHash: '', appLockHint: '' });
-          setUnlocked(true);
-          setHasUnlockedOnce(true);
-          showToast('已关闭应用锁，全部账目已完整保留');
+          clearLoggedOutState();
+          showToast('已改为免密直接进入，全部账目已完整保留');
         }}
       />
     );
@@ -1689,11 +1739,7 @@ function LedgerApp() {
               onOpenVoice={() => setVoiceOpen(true)}
               onOpenAccounts={() => setAccountsOpen(true)}
               onOpenGoals={() => setGoalsOpen(true)}
-              onEdit={(tx) => {
-                setEditingTx(tx);
-                setEntryPrefill(null);
-                setSheetOpen(true);
-              }}
+              onEdit={(tx) => setDetailTx(tx)}
               onOpenLedger={() => setTab('ledger')}
               onOpenPending={() => setTab('pending')}
               onOpenAA={() => setTab('aa')}
@@ -1892,6 +1938,18 @@ function LedgerApp() {
           </div>
         </nav>
 
+        <TransactionDetailModal
+          transaction={detailTx}
+          settings={activeSettings}
+          onClose={() => setDetailTx(null)}
+          onEdit={(tx) => {
+            setDetailTx(null);
+            setEditingTx(tx);
+            setEntryPrefill(null);
+            setSheetOpen(true);
+          }}
+        />
+
         <LedgerEntrySheet
           open={sheetOpen}
           editing={editingTx}
@@ -1962,15 +2020,21 @@ function LedgerApp() {
             pinHash={settings.appLockPinHash}
             hint={settings.appLockHint}
             householdName={settings.householdName}
-            onUnlock={() => {
-              setUnlocked(true);
-              setHasUnlockedOnce(true);
+            isLoggedOut={loggedOut}
+            onUnlock={clearLoggedOutState}
+            onEnablePinAndUnlock={async (pinHash, hint) => {
+              await handleUpdateSettings({
+                appLockMode: 'pin',
+                appLockPinHash: pinHash,
+                appLockHint: hint,
+              });
+              clearLoggedOutState();
+              showToast('已启用 4 位数字密码锁');
             }}
             onDisableLockAfterForgot={() => {
               handleUpdateSettings({ appLockMode: 'off', appLockPinHash: '', appLockHint: '' });
-              setUnlocked(true);
-              setHasUnlockedOnce(true);
-              showToast('已关闭应用锁，全部账目已完整保留');
+              clearLoggedOutState();
+              showToast('已改为免密直接进入，全部账目已完整保留');
             }}
           />
         )}

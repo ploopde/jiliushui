@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.8.3';
-export const APP_VERSION_CODE = 10803;
-export const APP_SEMVER = '1.8.3';
+export const APP_VERSION = 'v1.8.4';
+export const APP_VERSION_CODE = 10804;
+export const APP_SEMVER = '1.8.4';
 export const APP_BUILD_DATE = '2027-01-01';
 
 export interface VersionEntry {
@@ -11,6 +11,16 @@ export interface VersionEntry {
 }
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.8.4',
+    date: '2027-01-01',
+    title: '首页最近流水先看单笔详情再修改、修复口语化语音记账与权限提示、新增真实退出与免密/密码登录选择',
+    notes: [
+      '首页“最近流水”先看单笔详情：点击首页任意一笔最近流水，先弹出“单笔流水详情”完整展示这一笔的资金来源/去向、完整备注、类别、成员、账本与记录来源；如需修改，直接点击卡片或点“修改这笔记录”即可进入修改页面（流水明细列表保持原有体验不变）',
+      '全面修复“语音记账”权限假报错与口语化金额识别：拆分检测“麦克风权限是否已开”与“本机是否带独立语音弹窗”，权限已开不再误报“麦克风权限未打开”，没有系统语音弹窗时自动点亮输入框引导按键盘话筒🎤直接转文字；口语化识别自动忽略“8斤/15斤/3月5号/尾号”等数量日期，精准识别“452块3毛4”“两百五”“一万二”并去除多余 ¥¥ 符号，扩充买肉买菜生活词库',
+      '新增真实“退出”与登录方式选择：首次安装可在欢迎页直接选择“免密直接进入”或“设置 4 位密码进入”；“我的”页面右上角与安全设置中均可点“退出”真正退回到登录选择页，重新进入时可按设置输入密码，或在免密状态下自主选择免密进入或启用 4 位密码登录',
+    ],
+  },
   {
     version: 'v1.8.3',
     date: '2027-01-01',

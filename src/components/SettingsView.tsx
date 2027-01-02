@@ -714,10 +714,10 @@ export function SettingsView({
               <button
                 type="button"
                 onClick={onSignOut}
-                className="min-h-[34px] px-3 rounded-xl border border-[#DCE2DA] bg-white text-xs font-medium text-[#5D6963] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                className="min-h-[34px] px-3 rounded-xl border border-[#DCE2DA] bg-white text-xs font-medium text-[#5D6963] hover:text-[#B42318] hover:border-[#F5C6C2] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                {localMode ? '首页' : '退出'}
+                退出
               </button>
             </div>
           </section>
@@ -1333,6 +1333,24 @@ export function SettingsView({
           }`}
         >
           {settings.hidePrivateLedger ? '已隐藏' : '显示中'}
+        </button>
+      </section>
+
+      {/* Exit to Login Screen */}
+      <section className="card-elevated rounded-2xl p-5 flex items-center justify-between gap-4">
+        <div>
+          <p className="text-sm font-semibold text-[#17201C]">退出当前登录</p>
+          <p className="text-xs text-[#5D6963] mt-0.5">
+            退出后回到登录界面；重新进入时需按当前设置输密码，或选择免密/密码登录
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onSignOut}
+          className="min-h-[36px] px-4 rounded-lg border border-[#E5B8B4] bg-[#FDF1F0] text-xs font-semibold text-[#B42318] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          退出登录
         </button>
       </section>
         </div>

@@ -27,44 +27,13 @@ import {
   getReimburseMeta,
 } from '../lib/categories';
 import { EMPTY_IMAGE_URL, SOURCE_LABELS } from '../constants';
-import { exportTransactionsToCsv, formatMoney, formatShortDate } from '../lib/format';
-import { extractCounterpartyFromNote } from '../lib/counterpartyMemory';
+import {
+  exportTransactionsToCsv,
+  formatLedgerNoteWithFlow,
+  formatMoney,
+  formatShortDate,
+} from '../lib/format';
 import { CategoryIcon } from './CategoryIcon';
-
-function formatLedgerNoteWithFlow(item: TransactionRecord): string {
-  const raw = (item.note || '').trim();
-  if (!raw) return '';
-  if (!raw.includes('自动识别')) return raw;
-  if (/自动识别\s*[，,]\s*(?:来源|去向)\s*[:：]/.test(raw)) return raw;
-
-  const flowLabel = item.type === 'income' ? '来源' : item.type === 'expense' ? '去向' : '';
-  if (!flowLabel) return raw;
-
-  const cp = extractCounterpartyFromNote(raw);
-  const parts = raw
-    .split(/\s*·\s*/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-
-  if (cp) {
-    const cleaned = parts.filter((p) => !/^(?:对方单位|对方|来源|去向)\s*[:：]/.test(p));
-    const idx = cleaned.findIndex((p) => p.includes('自动识别'));
-    if (idx >= 0) {
-      cleaned[idx] = `自动识别，${flowLabel}：${cp}`;
-      return cleaned.join(' · ');
-    }
-  }
-
-  if (item.source === 'sms') {
-    const idx = parts.findIndex((p) => p.includes('自动识别'));
-    if (idx >= 0) {
-      parts[idx] = `自动识别，${flowLabel}：短信未附对方单位`;
-      return parts.join(' · ');
-    }
-  }
-
-  return raw;
-}
 
 interface TransactionListViewProps {
   transactions: TransactionRecord[];

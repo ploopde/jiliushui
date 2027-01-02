@@ -13,6 +13,7 @@ import android.graphics.Rect;
 import android.net.Uri;
 import android.provider.Settings;
 import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.util.Base64;
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
@@ -294,6 +295,28 @@ public class AutoCapturePlugin extends Plugin {
                 || getPermissionState("mic") == PermissionState.GRANTED;
         JSObject ret = new JSObject();
         ret.put("granted", granted);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getSpeechCapabilities(PluginCall call) {
+        boolean micGranted = ContextCompat.checkSelfPermission(getContext(), Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED
+                || getPermissionState("mic") == PermissionState.GRANTED;
+        boolean hasSpeechIntent = false;
+        try {
+            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            hasSpeechIntent = intent.resolveActivity(getContext().getPackageManager()) != null;
+        } catch (Exception ignored) {}
+        boolean recognizerAvailable = false;
+        try {
+            recognizerAvailable = SpeechRecognizer.isRecognitionAvailable(getContext());
+        } catch (Exception ignored) {}
+
+        JSObject ret = new JSObject();
+        ret.put("micPermissionGranted", micGranted);
+        ret.put("hasSystemSpeech", hasSpeechIntent);
+        ret.put("recognizerAvailable", recognizerAvailable);
         call.resolve(ret);
     }
 

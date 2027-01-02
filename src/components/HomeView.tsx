@@ -517,7 +517,8 @@ export function HomeView({
                 <span className="truncate">
                   净资产{' '}
                   <strong className="tabular-nums">
-                    {accountsNetWorth < 0 ? '-' : ''}¥{formatMoney(Math.abs(accountsNetWorth), settings.hideAmounts)}
+                    {accountsNetWorth < 0 ? '-' : ''}
+                    {formatMoney(Math.abs(accountsNetWorth), settings.hideAmounts)}
                   </strong>
                 </span>
               </button>
