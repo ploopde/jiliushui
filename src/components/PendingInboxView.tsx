@@ -1133,11 +1133,7 @@ export function PendingInboxView({
       </section>
 
       {/* Honest note on WeChat 1-on-1 red packets where WeChat hides amounts */}
-      <div className="rounded-2xl bg-white border border-[#CFD8CF] px-3.5 py-2.5 text-xs text-[#3D4B44] leading-relaxed shadow-[0_1px_2px_rgba(22,33,28,0.04)] space-y-1.5">
-        <p>
-          <span className="font-semibold text-[#16211C]">关于银行动账提醒：</span>
-          受安卓系统安全限制，本软件只能读取银行 App 弹到<strong>系统通知栏</strong>的文字，无法进入银行 App 内部翻阅“动账通知”详情页。若通知栏推送或短信未含对方单位，截一张详情页点下方<strong>选截图识账</strong>即可自动补全单位名称（不会重复记账）。
-        </p>
+      <div className="rounded-2xl bg-white border border-[#CFD8CF] px-3.5 py-2.5 text-xs text-[#3D4B44] leading-relaxed shadow-[0_1px_2px_rgba(22,33,28,0.04)]">
         <p>
           <span className="font-semibold text-[#16211C]">关于微信红包小提示：</span>
           “微信支付/收款助手/已存入零钱”通知会自动抓取；若是私聊里收到的红包，微信系统通知默认隐藏金额，可顺手截一张“零钱明细”点下方<strong>选截图识账</strong>补齐。
