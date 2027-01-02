@@ -2,14 +2,20 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   BellRing,
   Brain,
+  ChevronLeft,
+  ChevronRight,
   Download,
+  Eye,
   Fingerprint,
+  Info,
   Lock,
   LogOut,
   Plus,
   Repeat,
   RotateCcw,
   ShieldCheck,
+  Sliders,
+  Smartphone,
   Tag,
   Target,
   Trash2,
@@ -63,6 +69,17 @@ import { APP_BUILD_DATE, APP_VERSION, VERSION_HISTORY } from '../version';
 import { HuaweiInstallCard } from './HuaweiInstallGuide';
 import { PhoneKeepAliveGuide } from './PhoneKeepAliveGuide';
 
+export type SettingsSection =
+  | 'hub'
+  | 'recurring'
+  | 'ledger'
+  | 'categories'
+  | 'security'
+  | 'backup'
+  | 'display'
+  | 'keepalive'
+  | 'about';
+
 interface SettingsViewProps {
   userEmail: string;
   userName: string;
@@ -94,6 +111,9 @@ interface SettingsViewProps {
   savingsGoalsCount?: number;
   onRestoreFullBackup?: (payload: FullBackupPayload, mode: 'replace' | 'merge') => Promise<void>;
   onBackupCompleted?: () => void;
+  initialSection?: SettingsSection | null;
+  onConsumeInitialSection?: () => void;
+  onLockNow?: () => void;
 }
 
 export function SettingsView({
@@ -116,7 +136,19 @@ export function SettingsView({
   savingsGoalsCount = 0,
   onRestoreFullBackup,
   onBackupCompleted,
+  initialSection = null,
+  onConsumeInitialSection,
+  onLockNow,
 }: SettingsViewProps) {
+  const [section, setSection] = useState<SettingsSection>(initialSection || 'hub');
+  React.useEffect(() => {
+    if (initialSection) {
+      setSection(initialSection);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      onConsumeInitialSection?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSection]);
   const [householdName, setHouseholdName] = useState(settings.householdName);
   const [monthlyBudget, setMonthlyBudget] = useState(String(settings.monthlyBudget || ''));
   const [newMember, setNewMember] = useState('');
@@ -155,6 +187,12 @@ export function SettingsView({
   React.useEffect(() => {
     isPlatformBiometricSupported().then(setBioSupported);
   }, []);
+  React.useEffect(() => {
+    setHouseholdName(settings.householdName);
+    setMonthlyBudget(String(settings.monthlyBudget || ''));
+    setLockDraftMode(settings.appLockMode || 'off');
+    setLockHint(settings.appLockHint || '');
+  }, [settings.householdName, settings.monthlyBudget, settings.appLockMode, settings.appLockHint]);
 
   // Category budgets draft
   const [budgetCat, setBudgetCat] = useState<string>('餐饮外卖');
@@ -288,7 +326,19 @@ export function SettingsView({
 
     const pinHash = cleanPin ? await hashAppPin(cleanPin) : settings.appLockPinHash || '';
     if (nextMode === 'biometric') {
-      if (!hasRegisteredBiometric() && bioSupported) {
+      if (!bioSupported) {
+        flash('当前设备暂不支持网页指纹接口，已为你开启 4 位数字密码锁');
+        await onUpdateSettings({
+          appLockMode: 'pin',
+          appLockPinHash: pinHash,
+          appLockHint: lockHint.trim().slice(0, 30),
+        });
+        setLockDraftMode('pin');
+        setLockPin('');
+        setLockPinConfirm('');
+        return;
+      }
+      if (!hasRegisteredBiometric()) {
         const ok = await registerBiometricUnlock();
         setBioRegistered(ok);
         if (!ok) {
@@ -499,29 +549,269 @@ export function SettingsView({
     setCpRules(next);
   };
 
+  const lockActive = Boolean(
+    settings.appLockMode && settings.appLockMode !== 'off' && settings.appLockPinHash
+  );
+  const lockStatusText =
+    settings.appLockMode === 'biometric'
+      ? '指纹+密码已开'
+      : settings.appLockMode === 'pin'
+        ? '数字密码已开'
+        : '免密码直接进';
+  const catBudgetCount = Object.values(settings.categoryBudgets || {}).filter((v) => Number(v) > 0).length;
+  const activeRecurringCount = recurring.filter((r) => r.active).length;
+
+  const sectionTitleMap: Record<Exclude<SettingsSection, 'hub'>, string> = {
+    recurring: '固定账单（每月自动入账）',
+    ledger: '账本、成员与预算',
+    categories: '分类、模板与智能记忆',
+    security: '密码锁与隐私',
+    backup: '备份与数据导出',
+    display: '显示与字号关怀',
+    keepalive: '手机防漏抓向导',
+    about: '关于与版本记录',
+  };
+
+  const openSection = (next: SettingsSection) => {
+    setSection(next);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const menuGroups: Array<{
+    groupTitle: string;
+    items: Array<{
+      key: Exclude<SettingsSection, 'hub'>;
+      title: string;
+      subtitle: string;
+      badge?: string;
+      icon: React.ComponentType<{ className?: string }>;
+      iconStyle: string;
+    }>;
+  }> = [
+    {
+      groupTitle: '常用配置',
+      items: [
+        {
+          key: 'recurring',
+          title: '固定账单',
+          subtitle: activeRecurringCount > 0 ? `已设 ${activeRecurringCount} 项每月收支` : '房贷/工资/水电到日自动记账',
+          icon: Repeat,
+          iconStyle: 'bg-[#E3F3EA] text-[#146546] border border-[#BDE0CD]',
+        },
+        {
+          key: 'ledger',
+          title: '账本、成员与预算',
+          subtitle: `月预算 ¥${settings.monthlyBudget || 0} · ${catBudgetCount} 个分项预算`,
+          icon: Sliders,
+          iconStyle: 'bg-[#E7F1FE] text-[#1D4ED8] border border-[#C2DAFA]',
+        },
+        {
+          key: 'categories',
+          title: '分类、模板与智能记忆',
+          subtitle: `自定义分类 · ${cpRules.length} 条对方记忆规则`,
+          icon: Brain,
+          iconStyle: 'bg-[#EFEAFE] text-[#5B21B6] border border-[#D4C7FA]',
+        },
+      ],
+    },
+    {
+      groupTitle: '安全与备份',
+      items: [
+        {
+          key: 'security',
+          title: '密码锁与隐私',
+          subtitle: `${lockStatusText} · 小金库${settings.hidePrivateLedger ? '已隐藏' : '显示中'}`,
+          badge: lockActive ? '已锁保护' : '免密码',
+          icon: ShieldCheck,
+          iconStyle: lockActive
+            ? 'bg-[#E3F3EA] text-[#146546] border border-[#96C3AE]'
+            : 'bg-[#FEF3DF] text-[#B45309] border border-[#F5D6A0]',
+        },
+        {
+          key: 'backup',
+          title: '备份与数据导出',
+          subtitle: lastBackupAt ? `上次备份 ${lastBackupAt.slice(0, 10)}` : '建议定期导出防丢失',
+          icon: Download,
+          iconStyle: 'bg-[#E3F4F3] text-[#0F766E] border border-[#B7E1DE]',
+        },
+      ],
+    },
+    {
+      groupTitle: '关怀与帮助',
+      items: [
+        {
+          key: 'display',
+          title: '显示与字号关怀',
+          subtitle: `${settings.largeText ? '大字关怀已开' : '标准字号'} · ${settings.notifyQuickJump ? '抓账通知已开' : '无打扰模式'}`,
+          icon: Eye,
+          iconStyle: 'bg-[#FBEBF2] text-[#BE185D] border border-[#F1C4D7]',
+        },
+        {
+          key: 'keepalive',
+          title: '手机防漏抓向导',
+          subtitle: '华为/荣耀/三星/小米/OPPO/vivo 指引',
+          icon: Smartphone,
+          iconStyle: 'bg-[#FDECE7] text-[#C2410C] border border-[#F7CBBF]',
+        },
+        {
+          key: 'about',
+          title: '关于与版本记录',
+          subtitle: `家流水 ${APP_VERSION} · ${localMode ? '本机离线版' : '云端版'}`,
+          icon: Info,
+          iconStyle: 'bg-[#ECEFF3] text-[#334155] border border-[#CBD5E1]',
+        },
+      ],
+    },
+  ];
+
   return (
-    <div className="space-y-5 max-w-4xl">
+    <div className="space-y-4 max-w-4xl">
       {notice && (
         <div className="bg-[#EAF3EF] border border-[#CBE0D6] text-[#1B6B50] text-sm font-medium rounded-xl px-4 py-2.5">
           {notice}
         </div>
       )}
 
-      {/* Account & Household Basic Info */}
-      <section className="card-elevated rounded-2xl p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#EDF1EC]">
-          <div>
-            <h2 className="text-base font-semibold text-[#16211C]">{userName || '家庭记账人'}</h2>
-            <p className="text-xs text-[#5D6963] mt-0.5">{userEmail}</p>
-          </div>
+      {section !== 'hub' && (
+        <div className="flex items-center justify-between gap-2 pb-1">
           <button
             type="button"
-            onClick={onSignOut}
-            className="min-h-[38px] px-3.5 rounded-lg border border-[#E4E8E2] text-xs font-medium text-[#5D6963] hover:text-[#B42318] hover:border-[#FECDCA] flex items-center gap-1.5 transition-colors cursor-pointer"
+            onClick={() => openSection('hub')}
+            className="min-h-[38px] px-3 rounded-xl bg-white border border-[#C3CEC4] text-xs font-semibold text-[#16211C] hover:bg-[#F3F7F2] inline-flex items-center gap-1 cursor-pointer"
           >
-            <LogOut className="w-3.5 h-3.5" />
-            {localMode ? '返回首页' : '退出登录'}
+            <ChevronLeft className="w-4 h-4" />
+            返回我的
           </button>
+          <span className="text-sm font-bold text-[#16211C] truncate">
+            {sectionTitleMap[section]}
+          </span>
+          <span className="w-[72px] shrink-0" />
+        </div>
+      )}
+
+      {/* === HUB OVERVIEW (Fits cleanly on 1 phone screen) === */}
+      {section === 'hub' && (
+        <div className="space-y-3.5">
+          {/* Compact Household Header */}
+          <section className="card-elevated rounded-2xl p-4 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-[#16211C] truncate">
+                {userName || '家庭记账人'}
+              </h2>
+              <p className="text-xs text-[#5D6963] mt-0.5 truncate">{userEmail}</p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {lockActive && onLockNow && (
+                <button
+                  type="button"
+                  onClick={onLockNow}
+                  className="min-h-[34px] px-3 rounded-xl bg-[#15805D] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  立即锁定
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="min-h-[34px] px-3 rounded-xl border border-[#DCE2DA] bg-white text-xs font-medium text-[#5D6963] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                {localMode ? '首页' : '退出'}
+              </button>
+            </div>
+          </section>
+
+          {/* Top 2 Asset & Goal Cards (Prominent, no scrolling needed!) */}
+          {(onOpenAccounts || onOpenGoals) && (
+            <section className="grid grid-cols-2 gap-2.5">
+              {onOpenAccounts && (
+                <button
+                  type="button"
+                  onClick={onOpenAccounts}
+                  className="rounded-2xl p-3.5 bg-gradient-to-br from-[#EAF3FF] to-[#F7FAFF] border-[1.5px] border-[#9EC2F3] text-left flex items-center gap-2.5 cursor-pointer active:scale-[0.98] transition-all min-w-0"
+                >
+                  <span className="w-9 h-9 rounded-xl bg-[#1D4ED8] text-white flex items-center justify-center shrink-0">
+                    <Wallet className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-bold text-[#153175] truncate">家庭账户净资产</p>
+                    <p className="text-[11px] text-[#3F5888] truncate mt-0.5">银行卡/微信/支付宝</p>
+                  </div>
+                </button>
+              )}
+              {onOpenGoals && (
+                <button
+                  type="button"
+                  onClick={onOpenGoals}
+                  className="rounded-2xl p-3.5 bg-gradient-to-br from-[#EAF6EF] to-[#F7FBF8] border-[1.5px] border-[#96C3AE] text-left flex items-center gap-2.5 cursor-pointer active:scale-[0.98] transition-all min-w-0"
+                >
+                  <span className="w-9 h-9 rounded-xl bg-[#15805D] text-white flex items-center justify-center shrink-0">
+                    <Target className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-bold text-[#14533E] truncate">
+                      存钱目标{savingsGoalsCount > 0 ? `(${savingsGoalsCount})` : ''}
+                    </p>
+                    <p className="text-[11px] text-[#3F594D] truncate mt-0.5">应急金/旅游/心愿</p>
+                  </div>
+                </button>
+              )}
+            </section>
+          )}
+
+          {/* Clean Grouped One-Line Navigation Menu */}
+          {menuGroups.map((group) => (
+            <section key={group.groupTitle} className="space-y-1.5">
+              <p className="px-1 text-[11px] font-semibold text-[#5F6C66]">{group.groupTitle}</p>
+              <div className="card-elevated rounded-2xl divide-y divide-[#E4EAE4] overflow-hidden">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => openSection(item.key)}
+                      className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-[#F5F8F5] active:bg-[#EBF0EA] transition-colors cursor-pointer"
+                    >
+                      <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${item.iconStyle}`}>
+                        <Icon className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-semibold text-[#16211C] truncate">{item.title}</p>
+                          {item.badge && (
+                            <span
+                              className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md whitespace-nowrap ${
+                                lockActive
+                                  ? 'bg-[#E3F3EA] text-[#146546]'
+                                  : 'bg-[#FEF3DF] text-[#B45309]'
+                              }`}
+                            >
+                              {item.badge}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[#5D6963] truncate mt-0.5">{item.subtitle}</p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[#8C9891] shrink-0" />
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+
+      {/* === SUB-PAGE: LEDGER, MEMBERS & BUDGETS === */}
+      {section === 'ledger' && (
+        <div className="space-y-4">
+      {/* Household Basic Info & Total Budget */}
+      <section className="card-elevated rounded-2xl p-5 space-y-3.5">
+        <div>
+          <h2 className="text-base font-semibold text-[#16211C]">家庭账本与月度总预算</h2>
+          <p className="text-xs text-[#5D6963] mt-0.5">设置账本显示名称及每月总支出预算上限</p>
         </div>
 
         <form onSubmit={handleSaveBasic} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
@@ -671,8 +961,11 @@ export function SettingsView({
           </div>
         </section>
       </div>
+        </div>
+      )}
 
-      {/* Recurring fixed bills */}
+      {/* === SUB-PAGE: RECURRING BILLS === */}
+      {section === 'recurring' && (
       <section className="card-elevated rounded-2xl p-5 space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -825,10 +1118,12 @@ export function SettingsView({
           </div>
         )}
       </section>
+      )}
 
-      {/* Display & Data Ownership */}
+      {/* === SUB-PAGE: DISPLAY & CARE === */}
+      {section === 'display' && (
       <section className="card-elevated rounded-2xl p-5 space-y-4">
-        <h2 className="text-base font-semibold text-[#16211C]">显示关怀与数据管理</h2>
+        <h2 className="text-base font-semibold text-[#16211C]">显示与字号关怀</h2>
         <div className="divide-y divide-[#EFF2ED]">
           <div className="py-3 flex items-center justify-between gap-4">
             <div>
@@ -868,24 +1163,6 @@ export function SettingsView({
 
           <div className="py-3 flex items-center justify-between gap-4">
             <div>
-              <p className="text-sm font-medium text-[#17201C]">默认隐藏“个人自用”小金库</p>
-              <p className="text-xs text-[#5D6963]">开启后首页/流水/统计仅展示“家庭共同”账目，各自保留隐私</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onUpdateSettings({ hidePrivateLedger: !settings.hidePrivateLedger })}
-              className={`min-h-[36px] px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                settings.hidePrivateLedger
-                  ? 'bg-[#1F6E54] text-white'
-                  : 'bg-[#F1F3EF] text-[#3E4944]'
-              }`}
-            >
-              {settings.hidePrivateLedger ? '已隐藏' : '显示中'}
-            </button>
-          </div>
-
-          <div className="py-3 flex items-center justify-between gap-4">
-            <div>
               <p className="text-sm font-medium text-[#17201C] flex items-center gap-1.5">
                 <BellRing className="w-3.5 h-3.5 text-[#15805D]" />
                 抓到账单后弹通知快捷核对
@@ -905,29 +1182,12 @@ export function SettingsView({
             </button>
           </div>
         </div>
-
-        <div className="pt-2 flex flex-wrap gap-2.5">
-          <button
-            type="button"
-            onClick={() => exportTransactionsToCsv(transactions, '家流水-全部账目导出.csv')}
-            disabled={transactions.length === 0}
-            className="min-h-[42px] px-4 rounded-xl border border-[#D5DBD2] bg-white text-sm font-medium text-[#17201C] hover:bg-[#F7F8F6] flex items-center gap-2 disabled:opacity-50 cursor-pointer"
-          >
-            <Download className="w-4 h-4 text-[#1F6E54]" />
-            导出全部 CSV（{transactions.length} 笔）
-          </button>
-          {!settings.demoSeeded && (
-            <button
-              type="button"
-              onClick={onSeedDemo}
-              className="min-h-[42px] px-4 rounded-xl border border-[#D5DBD2] bg-white text-sm font-medium text-[#16211C] hover:bg-[#F4F6F3] cursor-pointer"
-            >
-              载入示例家庭数据
-            </button>
-          )}
-        </div>
       </section>
+      )}
 
+      {/* === SUB-PAGE: SECURITY & PRIVACY === */}
+      {section === 'security' && (
+        <div className="space-y-4">
       {/* Optional App Lock (Elder-friendly default OFF) */}
       <section className="card-elevated rounded-2xl p-5 space-y-3.5">
         <div className="flex items-start justify-between gap-2">
@@ -1038,9 +1298,48 @@ export function SettingsView({
             </div>
           </div>
         )}
+        {lockActive && onLockNow && (
+          <div className="pt-2 border-t border-[#E4EAE4] flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] text-[#52665D]">
+              切到桌面、切换其他应用或锁屏后，再回来会自动要求解锁
+            </span>
+            <button
+              type="button"
+              onClick={onLockNow}
+              className="min-h-[36px] px-4 rounded-xl bg-[#14533E] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              立即锁定试一下
+            </button>
+          </div>
+        )}
       </section>
 
-      {/* Category Budgets */}
+      {/* Quick Private Vault Switch inside Security & Privacy */}
+      <section className="card-elevated rounded-2xl p-5 flex items-center justify-between gap-4">
+        <div>
+          <p className="text-sm font-semibold text-[#17201C]">默认隐藏“个人自用”小金库</p>
+          <p className="text-xs text-[#5D6963] mt-0.5">
+            开启后首页、流水、统计仅显示“家庭共同”账目，各自保留隐私空间
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => onUpdateSettings({ hidePrivateLedger: !settings.hidePrivateLedger })}
+          className={`min-h-[36px] px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+            settings.hidePrivateLedger
+              ? 'bg-[#1F6E54] text-white'
+              : 'bg-[#F1F3EF] text-[#3E4944]'
+          }`}
+        >
+          {settings.hidePrivateLedger ? '已隐藏' : '显示中'}
+        </button>
+      </section>
+        </div>
+      )}
+
+      {/* === SUB-PAGE: CATEGORY BUDGETS (shown inside 'ledger') === */}
+      {section === 'ledger' && (
       <section className="card-elevated rounded-2xl p-5 space-y-3">
         <div>
           <h2 className="text-base font-semibold text-[#16211C] flex items-center gap-1.5">
@@ -1100,7 +1399,11 @@ export function SettingsView({
           </div>
         )}
       </section>
+      )}
 
+      {/* === SUB-PAGE: BACKUP & EXPORT === */}
+      {section === 'backup' && (
+        <div className="space-y-4">
       {/* One-tap Full Backup & Restore (Offline + optional AES-GCM password) */}
       <section className="rounded-2xl border-[1.5px] border-[#9EC6B3] bg-gradient-to-br from-[#F2FAF6] to-white p-5 space-y-3.5 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1216,53 +1519,32 @@ export function SettingsView({
           </div>
         )}
       </section>
-
-      {/* Accounts Snapshot & Savings Goals Shortcuts */}
-      {(onOpenAccounts || onOpenGoals) && (
-        <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {onOpenAccounts && (
-            <div className="card-elevated rounded-2xl p-4 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-[#E7F1FE] text-[#1D4ED8] flex items-center justify-center shrink-0">
-                  <Wallet className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <h2 className="text-sm font-bold text-[#16211C]">家庭账户净资产</h2>
-                  <p className="text-xs text-[#5D6963] truncate">银行卡/微信/支付宝/信用卡</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenAccounts}
-                className="min-h-[34px] px-3 rounded-xl bg-[#1D4ED8] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
-              >
-                管理
-              </button>
-            </div>
-          )}
-          {onOpenGoals && (
-            <div className="card-elevated rounded-2xl p-4 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-[#EAF5EE] text-[#146546] flex items-center justify-center shrink-0">
-                  <Target className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <h2 className="text-sm font-bold text-[#16211C]">存钱目标（{savingsGoalsCount}）</h2>
-                  <p className="text-xs text-[#5D6963] truncate">应急金/旅游/年度储蓄进度</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenGoals}
-                className="min-h-[34px] px-3 rounded-xl bg-[#15805D] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
-              >
-                管理
-              </button>
-            </div>
-          )}
-        </section>
+      <section className="card-elevated rounded-2xl p-4 flex flex-wrap items-center gap-2.5">
+        <button
+          type="button"
+          onClick={() => exportTransactionsToCsv(transactions, '家流水-全部账目导出.csv')}
+          disabled={transactions.length === 0}
+          className="min-h-[40px] px-4 rounded-xl border border-[#D5DBD2] bg-white text-xs font-semibold text-[#17201C] hover:bg-[#F7F8F6] flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+        >
+          <Download className="w-4 h-4 text-[#1F6E54]" />
+          导出全部 CSV（{transactions.length} 笔）
+        </button>
+        {!settings.demoSeeded && (
+          <button
+            type="button"
+            onClick={onSeedDemo}
+            className="min-h-[40px] px-4 rounded-xl border border-[#D5DBD2] bg-white text-xs font-medium text-[#16211C] hover:bg-[#F4F6F3] cursor-pointer"
+          >
+            载入示例家庭数据
+          </button>
+        )}
+      </section>
+        </div>
       )}
 
+      {/* === SUB-PAGE: CATEGORIES, TEMPLATES & MEMORY === */}
+      {section === 'categories' && (
+        <div className="space-y-4">
       {/* Custom Categories & Note Templates */}
       <section className="card-elevated rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1453,14 +1735,22 @@ export function SettingsView({
           </div>
         )}
       </section>
+        </div>
+      )}
 
+      {/* === SUB-PAGE: PHONE KEEP-ALIVE GUIDE === */}
+      {section === 'keepalive' && (
+        <div className="space-y-4">
       {/* Per-brand Keep-Alive Guide */}
       <PhoneKeepAliveGuide onToast={flash} />
 
       {/* Huawei / HarmonyOS Install Steps */}
       <HuaweiInstallCard onToast={flash} />
+        </div>
+      )}
 
-      {/* Version & Release Notes */}
+      {/* === SUB-PAGE: ABOUT & VERSION HISTORY === */}
+      {section === 'about' && (
       <section className="card-elevated rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EDF1EC]">
           <div className="flex items-center gap-2.5">
@@ -1503,6 +1793,7 @@ export function SettingsView({
           ))}
         </div>
       </section>
+      )}
     </div>
   );
 }

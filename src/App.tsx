@@ -72,7 +72,7 @@ import { TransactionListView } from './components/TransactionListView';
 import { GroupSplitView } from './components/GroupSplitView';
 import { PendingInboxView } from './components/PendingInboxView';
 import { AnalyticsView } from './components/AnalyticsView';
-import { SettingsView } from './components/SettingsView';
+import { SettingsSection, SettingsView } from './components/SettingsView';
 import { EntryDraftPrefill, LedgerEntrySheet } from './components/LedgerEntrySheet';
 import { AccountsModal } from './components/AccountsModal';
 import { QuickVoiceModal } from './components/QuickVoiceModal';
@@ -192,7 +192,10 @@ function LedgerApp() {
   }, [savingsGoals]);
 
   const [unlocked, setUnlocked] = useState(false);
+  const [hasUnlockedOnce, setHasUnlockedOnce] = useState(false);
   const lockInitCheckedRef = useRef(false);
+  const hiddenAtRef = useRef<number>(0);
+  const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSection | null>(null);
   const autoRecurringDoneRef = useRef(false);
 
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -488,10 +491,52 @@ function LedgerApp() {
     lockInitCheckedRef.current = true;
     const needsLock = shouldRequireUnlockOnOpen(settings.appLockMode, settings.appLockPinHash);
     setUnlocked(!needsLock);
+    if (!needsLock) setHasUnlockedOnce(true);
     if (isNativeAndroid()) {
       setAndroidNotifyQuickJump(Boolean(settings.notifyQuickJump));
     }
   }, [settings]);
+
+  // Re-lock automatically when the user leaves the app, switches tasks, or locks the phone screen
+  useEffect(() => {
+    const markHidden = () => {
+      if (hiddenAtRef.current === 0) {
+        hiddenAtRef.current = Date.now();
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        markHidden();
+      } else if (document.visibilityState === 'visible') {
+        const cur = settingsRef.current;
+        const awayMs = hiddenAtRef.current > 0 ? Date.now() - hiddenAtRef.current : 0;
+        hiddenAtRef.current = 0;
+        if (
+          cur &&
+          awayMs >= 1000 &&
+          shouldRequireUnlockOnOpen(cur.appLockMode, cur.appLockPinHash)
+        ) {
+          setUnlocked(false);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', markHidden);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', markHidden);
+    };
+  }, []);
+
+  const handleLockNow = () => {
+    const cur = settingsRef.current;
+    if (!cur || !shouldRequireUnlockOnOpen(cur.appLockMode, cur.appLockPinHash)) return;
+    setSheetOpen(false);
+    setVoiceOpen(false);
+    setAccountsOpen(false);
+    setGoalsOpen(false);
+    setUnlocked(false);
+  };
 
   // Sync current month overview to Android home screen widget (excluding transfers & hidden private vault)
   useEffect(() => {
@@ -1539,21 +1584,28 @@ function LedgerApp() {
     );
   }
 
-  if (
+  const isAppLocked = Boolean(
     settings &&
-    !unlocked &&
-    shouldRequireUnlockOnOpen(settings.appLockMode, settings.appLockPinHash)
-  ) {
+      !unlocked &&
+      shouldRequireUnlockOnOpen(settings.appLockMode, settings.appLockPinHash)
+  );
+
+  // On cold start, avoid mounting sensitive ledger DOM until the lock is cleared once
+  if (isAppLocked && !hasUnlockedOnce && settings) {
     return (
       <AppLockGate
         mode={settings.appLockMode || 'off'}
         pinHash={settings.appLockPinHash}
         hint={settings.appLockHint}
         householdName={settings.householdName}
-        onUnlock={() => setUnlocked(true)}
+        onUnlock={() => {
+          setUnlocked(true);
+          setHasUnlockedOnce(true);
+        }}
         onDisableLockAfterForgot={() => {
           handleUpdateSettings({ appLockMode: 'off', appLockPinHash: '', appLockHint: '' });
           setUnlocked(true);
+          setHasUnlockedOnce(true);
           showToast('已关闭应用锁，全部账目已完整保留');
         }}
       />
@@ -1646,7 +1698,19 @@ function LedgerApp() {
               onOpenPending={() => setTab('pending')}
               onOpenAA={() => setTab('aa')}
               onOpenAnalytics={() => setTab('analytics')}
-              onOpenSettings={() => setTab('settings')}
+              onOpenSettings={() => {
+                setSettingsInitialSection('hub');
+                setTab('settings');
+              }}
+              onOpenRecurring={() => {
+                setSettingsInitialSection('recurring');
+                setTab('settings');
+              }}
+              onOpenBackup={() => {
+                setSettingsInitialSection('backup');
+                setTab('settings');
+              }}
+              onLockNow={handleLockNow}
               onOpenFeatureIntro={() => setShowWelcomeIntro(true)}
               onQuickCamera={() => {
                 setPendingAutoLaunch('camera');
@@ -1753,6 +1817,9 @@ function LedgerApp() {
               savingsGoalsCount={savingsGoals.length}
               onRestoreFullBackup={localMode ? handleRestoreFullBackup : undefined}
               onBackupCompleted={() => setBackupTick((n) => n + 1)}
+              initialSection={settingsInitialSection}
+              onConsumeInitialSection={() => setSettingsInitialSection(null)}
+              onLockNow={handleLockNow}
             />
           )}
         </main>
@@ -1785,6 +1852,7 @@ function LedgerApp() {
               type="button"
               onClick={() => {
                 setEditingTx(null);
+                setEntryPrefill(null);
                 setSheetOpen(true);
               }}
               aria-label="记一笔"
@@ -1810,7 +1878,10 @@ function LedgerApp() {
 
             <button
               type="button"
-              onClick={() => setTab('settings')}
+              onClick={() => {
+                setSettingsInitialSection('hub');
+                setTab('settings');
+              }}
               className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap ${
                 tab === 'settings' ? 'text-[#1B6B50]' : 'text-[#5D6963]'
               }`}
@@ -1883,6 +1954,25 @@ function LedgerApp() {
           <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-[#17201C] text-white text-xs font-medium shadow-lg whitespace-nowrap no-print">
             {toast}
           </div>
+        )}
+
+        {isAppLocked && settings && (
+          <AppLockGate
+            mode={settings.appLockMode || 'off'}
+            pinHash={settings.appLockPinHash}
+            hint={settings.appLockHint}
+            householdName={settings.householdName}
+            onUnlock={() => {
+              setUnlocked(true);
+              setHasUnlockedOnce(true);
+            }}
+            onDisableLockAfterForgot={() => {
+              handleUpdateSettings({ appLockMode: 'off', appLockPinHash: '', appLockHint: '' });
+              setUnlocked(true);
+              setHasUnlockedOnce(true);
+              showToast('已关闭应用锁，全部账目已完整保留');
+            }}
+          />
         )}
       </div>
     </div>

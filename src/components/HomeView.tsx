@@ -54,6 +54,9 @@ interface HomeViewProps {
   onOpenAA: () => void;
   onOpenAnalytics: () => void;
   onOpenSettings: () => void;
+  onOpenRecurring?: () => void;
+  onOpenBackup?: () => void;
+  onLockNow?: () => void;
   onOpenFeatureIntro: () => void;
   onQuickCamera: () => void;
   onQuickGallery: () => void;
@@ -91,6 +94,9 @@ export function HomeView({
   onOpenAA,
   onOpenAnalytics,
   onOpenSettings,
+  onOpenRecurring,
+  onOpenBackup,
+  onLockNow,
   onOpenFeatureIntro,
   onQuickCamera,
   onQuickGallery,
@@ -208,7 +214,7 @@ export function HomeView({
       label: '固定账单',
       icon: Repeat,
       tile: 'bg-[#ECEFF3] text-[#334155] border border-[#CBD5E1]',
-      onClick: onOpenSettings,
+      onClick: onOpenRecurring || onOpenSettings,
     },
   ];
 
@@ -254,6 +260,17 @@ export function HomeView({
             >
               介绍
             </button>
+            {onLockNow && settings.appLockMode && settings.appLockMode !== 'off' && settings.appLockPinHash && (
+              <button
+                type="button"
+                onClick={onLockNow}
+                title="立即锁定软件"
+                aria-label="立即锁定软件"
+                className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-xl bg-white/14 text-white hover:bg-white/25 transition-colors cursor-pointer"
+              >
+                <Lock className="w-4 h-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={onToggleHideAmounts}
@@ -326,7 +343,7 @@ export function HomeView({
         <div className="w-full -mt-1 px-3.5 py-2.5 rounded-2xl bg-[#EEF6FF] border border-[#BFD8F6] flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={onOpenSettings}
+            onClick={onOpenBackup || onOpenSettings}
             className="flex items-center gap-2 min-w-0 text-left flex-1 cursor-pointer"
           >
             <ShieldAlert className="w-4 h-4 text-[#1D4ED8] shrink-0" />

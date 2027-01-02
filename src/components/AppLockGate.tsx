@@ -80,7 +80,9 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({
         </div>
         <h1 className="mt-3 text-lg font-bold text-[#1A2B23]">{householdName || '家流水'}已锁定</h1>
         <p className="mt-1 text-xs text-[#64766E]">
-          {bioReady ? '可使用指纹解锁，或输入 4 位数字密码' : '请输入 4 位数字密码进入账本'}
+          {bioReady
+            ? '可使用指纹解锁，或输入 4 位数字密码'
+            : '请输入 4 位数字密码进入账本（离开或锁定后自动上锁）'}
         </p>
 
         {/* 4 PIN dots */}

@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.8.1';
-export const APP_VERSION_CODE = 10801;
-export const APP_SEMVER = '1.8.1';
+export const APP_VERSION = 'v1.8.2';
+export const APP_VERSION_CODE = 10802;
+export const APP_SEMVER = '1.8.2';
 export const APP_BUILD_DATE = '2027-01-01';
 
 export interface VersionEntry {
@@ -11,6 +11,17 @@ export interface VersionEntry {
 }
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.8.2',
+    date: '2027-01-01',
+    title: '密码锁离开自动上锁与一键锁定、“我的”重整为简洁导航中心、明确通知栏抓取说明',
+    notes: [
+      '密码锁真正生效：只要切到手机桌面、切换其他应用或锁屏后再回来（离开超过 1 秒），都会自动重新锁屏要求输入密码/指纹；同时在首页右上角、“我的”顶部及密码设置页新增“立即锁定”按钮，随时一键锁住',
+      '彻底重构“我的”页面（告别长屏翻找）：首屏直接把“家庭账户净资产”和“存钱目标”放在最上方，下面按“常用配置 / 安全与备份 / 关怀与帮助”分成单行清爽菜单，点哪项进哪项专属子页面（带返回按钮），密码锁状态一眼可见',
+      '首页“固定账单”与备份提醒条改为直达对应设置子页面，不再让用户自己翻找',
+      '诚实优化“自动记账”页银行通知说明：明确仅读取系统通知栏弹窗，无法进入银行 App 内部翻阅历史详情页，未含对方单位时可通过“选截图识账”一键补全',
+    ],
+  },
   {
     version: 'v1.8.1',
     date: '2027-01-01',
