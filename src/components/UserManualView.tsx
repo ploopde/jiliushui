@@ -2,12 +2,15 @@ import React, { useMemo, useState } from 'react';
 import {
   BookOpen,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ChevronUp,
   HelpCircle,
+  Image as ImageIcon,
   Search,
   Sparkles,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import { APP_VERSION } from '../version';
 
@@ -29,7 +32,12 @@ interface UserManualViewProps {
 interface ManualTopic {
   title: string;
   steps: string[];
-  tip?: string;
+}
+
+interface ManualImage {
+  badge: string;
+  src: string;
+  caption: string;
 }
 
 interface ManualChapter {
@@ -38,6 +46,7 @@ interface ManualChapter {
   title: string;
   summary: string;
   topics: ManualTopic[];
+  images?: ManualImage[];
   actionLabel?: string;
   actionTarget?: ManualQuickTarget | 'accounts' | 'goals';
 }
@@ -74,6 +83,23 @@ const CHAPTERS: ManualChapter[] = [
         ],
       },
     ],
+    images: [
+      {
+        badge: '图1',
+        src: '/assets/aistudio/_1_aad990b0.jpg',
+        caption: '首页顶部快捷栏、右上角“退出”与底部五键导航',
+      },
+      {
+        badge: '图1-1',
+        src: '/assets/aistudio/_1-1_6eae0e0f.jpg',
+        caption: '首页本月结余、AA/复盘入口与“最近流水”列表',
+      },
+      {
+        badge: '图2',
+        src: '/assets/aistudio/_2_8287ee4f.jpg',
+        caption: '点“最近流水”先看单笔详情，确定要改再点修改',
+      },
+    ],
     actionLabel: '去调整字号与显示设置',
     actionTarget: 'display',
   },
@@ -101,9 +127,16 @@ const CHAPTERS: ManualChapter[] = [
       {
         title: '3. 一口气连说多笔账，自动拆分并加总',
         steps: [
-          '比如连续说：“昨天买青菜2斤8毛6。买水果20块。打车15块5。”，哪怕语音转文字把逗号错打成句号（如“买羊肉8斤。452块3毛4”），系统也会自动拼接并逐笔拆分。',
+          '比如连续说：“超市买4斤鸡蛋18块5，两斤牛肉72块8。一斤。青菜2块5毛3”，哪怕语音转文字把逗号错打成句号，系统也会自动拼接并逐笔拆分。',
           '预览区会算好总支出/总收入，不想要某一条可点右侧 × 剔除；下方可点【逐笔入账（N笔）】，也可点【加总记一笔 ¥XX.XX】合并入账。',
         ],
+      },
+    ],
+    images: [
+      {
+        badge: '图3',
+        src: '/assets/aistudio/_3_a6e2da29.jpg',
+        caption: '连说多笔消费（含角分与句号断句）自动拆分并加总',
       },
     ],
   },
@@ -135,6 +168,23 @@ const CHAPTERS: ManualChapter[] = [
           '纸质超市小票、微信/支付宝付款详情页、银行明细长图，都可以用【拍照识小票】或【选截图识账】离线识别，自动滤除“余额”隐私字样。',
           '换机或补录大批量历史账目时，可在微信/支付宝导出 CSV 账单文件，点【导入官方账单 CSV】批量导入，软件会自动识别编码并跳过已关闭订单。',
         ],
+      },
+    ],
+    images: [
+      {
+        badge: '图4',
+        src: '/assets/aistudio/_4_1f3bbac1.jpg',
+        caption: '自动记账顶部绿卡：通知权、短信权、去重与立即同步',
+      },
+      {
+        badge: '图4-1',
+        src: '/assets/aistudio/_4-1_3836c1dc.jpg',
+        caption: '微信支付、支付宝、银行通知与短信四大渠道状态',
+      },
+      {
+        badge: '图4-2',
+        src: '/assets/aistudio/_4-2_e0d1ba67.jpg',
+        caption: '读剪贴板、拍照识小票、选截图与导入官方账单 CSV',
       },
     ],
     actionLabel: '查看手机防漏抓向导',
@@ -169,6 +219,18 @@ const CHAPTERS: ManualChapter[] = [
         ],
       },
     ],
+    images: [
+      {
+        badge: '图5',
+        src: '/assets/aistudio/_5_2175f0ba.jpg',
+        caption: '家底账户与净资产：统一展示卡、微信、支付宝、现金与借贷',
+      },
+      {
+        badge: '图6',
+        src: '/assets/aistudio/_6_0eca818a.jpg',
+        caption: '点账户先看“账户详情”，底金、流水变动与明细一目了然',
+      },
+    ],
     actionLabel: '打开家底账户与净资产',
     actionTarget: 'accounts',
   },
@@ -198,6 +260,18 @@ const CHAPTERS: ManualChapter[] = [
           '在“我的 → 固定账单”添加每月固定工资、房贷、物业费并勾选“到日自动入账”，到期打开软件会自动记好。',
           '在“我的 → 存钱目标”可建家庭应急金、旅游基金等心愿目标，随时记录存入进度。',
         ],
+      },
+    ],
+    images: [
+      {
+        badge: '图7',
+        src: '/assets/aistudio/_7_bbf54912.jpg',
+        caption: '多人 AA 清账页：支持建活动、加人及拍照/截图记 AA 账',
+      },
+      {
+        badge: '图7-1',
+        src: '/assets/aistudio/_7-1_84655ae8.jpg',
+        caption: '自动清账方案：最少转账清单，一键复制发微信群',
       },
     ],
     actionLabel: '去管理固定账单',
@@ -238,6 +312,13 @@ const CHAPTERS: ManualChapter[] = [
         ],
       },
     ],
+    images: [
+      {
+        badge: '图8',
+        src: '/assets/aistudio/_8_944612db.jpg',
+        caption: '退出回桌面后再次打开时的登录方式选择页（免密或设密码）',
+      },
+    ],
     actionLabel: '前往密码锁与隐私设置',
     actionTarget: 'security',
   },
@@ -252,7 +333,7 @@ const CHAPTERS: ManualChapter[] = [
         steps: [
           '家流水默认离线单机运行，所有账本全部安全保存在你的手机本地，不上传他人服务器。',
           '因此建议每 14 天到“我的 → 备份与数据导出”点一次【导出完整备份文件】（可自设加密密码，通过微信文件传输助手发给自己电脑或另一台手机留存）。',
-          '换新手机装好家流水后，在同一页面点【选择备份文件恢复】，选“覆盖恢复”或“合并导入”，历史流水、固定账单、存钱目标、家底账户和记忆规则全部一键回来。',
+          '换新手机装好家流水后，在同一页面点【选择备份文件恢复】，选“覆盖恢复”或【合并导入】，历史流水、固定账单、存钱目标、家底账户和记忆规则全部一键回来。',
         ],
       },
       {
@@ -267,6 +348,8 @@ const CHAPTERS: ManualChapter[] = [
     actionTarget: 'backup',
   },
 ];
+
+const ALL_MANUAL_IMAGES: ManualImage[] = CHAPTERS.flatMap((c) => c.images || []);
 
 const FAQ_LIST: Array<{ q: string; a: string }> = [
   {
@@ -296,6 +379,7 @@ export const UserManualView: React.FC<UserManualViewProps> = ({
   const [activeChapterId, setActiveChapterId] = useState<string>('all');
   const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
 
   const filteredChapters = useMemo(() => {
     const q = keyword.trim().toLowerCase();
@@ -309,7 +393,11 @@ export const UserManualView: React.FC<UserManualViewProps> = ({
           t.title.toLowerCase().includes(q) ||
           t.steps.some((s) => s.toLowerCase().includes(q))
       );
-      return inHeader || inTopics;
+      const inImgs = (ch.images || []).some(
+        (img) =>
+          img.badge.toLowerCase().includes(q) || img.caption.toLowerCase().includes(q)
+      );
+      return inHeader || inTopics || inImgs;
     });
   }, [keyword, activeChapterId]);
 
@@ -330,6 +418,13 @@ export const UserManualView: React.FC<UserManualViewProps> = ({
     onJumpSection?.(target);
   };
 
+  const openLightbox = (src: string) => {
+    const idx = ALL_MANUAL_IMAGES.findIndex((i) => i.src === src);
+    setLightboxIdx(idx >= 0 ? idx : 0);
+  };
+
+  const activeImg = lightboxIdx !== null ? ALL_MANUAL_IMAGES[lightboxIdx] : null;
+
   return (
     <div className="space-y-4">
       {/* Header Banner */}
@@ -341,7 +436,7 @@ export const UserManualView: React.FC<UserManualViewProps> = ({
           <div className="min-w-0">
             <h2 className="text-base font-bold text-[#14533E]">家流水使用手册（{APP_VERSION}）</h2>
             <p className="text-xs text-[#435D52] mt-0.5 leading-relaxed">
-              收录从新手入门、语音方言加总、自动抓账到家底账户与隐私备份的完整操作说明，可随时检索或点击直达设置。
+              图文对照版：收录新手入门、语音角分方言加总、自动抓账与短信、家底借贷、密码恢复码与备份换机指南，所有配图均可点击放大查看。
             </p>
           </div>
         </div>
@@ -410,7 +505,8 @@ export const UserManualView: React.FC<UserManualViewProps> = ({
         </section>
       ) : (
         filteredChapters.map((ch) => {
-          const collapsed = Boolean(collapsedChapters[ch.id]) && !keyword.trim() && activeChapterId === 'all';
+          const collapsed =
+            Boolean(collapsedChapters[ch.id]) && !keyword.trim() && activeChapterId === 'all';
           return (
             <section
               key={ch.id}
@@ -438,7 +534,7 @@ export const UserManualView: React.FC<UserManualViewProps> = ({
               </button>
 
               {!collapsed && (
-                <div className="p-4 space-y-3.5 bg-white">
+                <div className="p-4 space-y-4 bg-white">
                   {ch.topics.map((topic) => (
                     <div key={topic.title} className="space-y-1.5">
                       <h4 className="text-[13px] font-bold text-[#14533E] flex items-center gap-1.5">
@@ -458,6 +554,48 @@ export const UserManualView: React.FC<UserManualViewProps> = ({
                       </ul>
                     </div>
                   ))}
+
+                  {ch.images && ch.images.length > 0 && (
+                    <div className="pt-2 border-t border-[#EEF3EF] space-y-2">
+                      <div className="flex items-center justify-between text-[11.5px] font-semibold text-[#14533E]">
+                        <span className="inline-flex items-center gap-1">
+                          <ImageIcon className="w-3.5 h-3.5" />
+                          实拍界面示例（点击图片可放大）
+                        </span>
+                        <span className="text-[11px] font-normal text-[#5B6D64]">
+                          共 {ch.images.length} 张
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {ch.images.map((img) => (
+                          <button
+                            key={img.src}
+                            type="button"
+                            onClick={() => openLightbox(img.src)}
+                            className="group text-left rounded-xl border border-[#D4DFD8] bg-[#F7FAF8] overflow-hidden hover:border-[#15805D] transition cursor-pointer flex flex-col"
+                          >
+                            <div className="relative w-full h-44 bg-[#EAF0EC] flex items-center justify-center overflow-hidden">
+                              <img
+                                src={img.src}
+                                alt={img.caption}
+                                loading="lazy"
+                                className="h-full w-full object-contain"
+                              />
+                              <span className="absolute top-1.5 left-1.5 rounded-md bg-[#14533E]/88 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                {img.badge}
+                              </span>
+                              <span className="absolute bottom-1.5 right-1.5 rounded-full bg-black/55 p-1 text-white group-hover:bg-[#15805D] transition">
+                                <ZoomIn className="w-3 h-3" />
+                              </span>
+                            </div>
+                            <p className="p-2 text-[11px] text-[#354940] leading-snug line-clamp-2">
+                              {img.caption}
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {ch.actionLabel && ch.actionTarget && (onJumpSection || onOpenAccounts || onOpenGoals) && (
                     <div className="pt-2 border-t border-[#EEF3EF]">
@@ -511,6 +649,75 @@ export const UserManualView: React.FC<UserManualViewProps> = ({
           })}
         </div>
       </section>
+
+      {/* Fullscreen Image Lightbox */}
+      {activeImg && lightboxIdx !== null && (
+        <div
+          className="fixed inset-0 z-[120] bg-black/90 flex flex-col justify-between p-3 sm:p-5"
+          onClick={() => setLightboxIdx(null)}
+        >
+          <div
+            className="flex items-center justify-between gap-2 text-white"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold">
+              {activeImg.badge}（{lightboxIdx + 1}/{ALL_MANUAL_IMAGES.length}）
+            </span>
+            <button
+              type="button"
+              onClick={() => setLightboxIdx(null)}
+              aria-label="关闭大图"
+              className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div
+            className="relative flex-1 min-h-0 flex items-center justify-center my-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img
+              src={activeImg.src}
+              alt={activeImg.caption}
+              className="max-h-full max-w-full rounded-xl object-contain shadow-2xl"
+            />
+            {ALL_MANUAL_IMAGES.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  aria-label="上一张"
+                  onClick={() =>
+                    setLightboxIdx(
+                      (lightboxIdx - 1 + ALL_MANUAL_IMAGES.length) % ALL_MANUAL_IMAGES.length
+                    )
+                  }
+                  className="absolute left-1 sm:left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="下一张"
+                  onClick={() =>
+                    setLightboxIdx((lightboxIdx + 1) % ALL_MANUAL_IMAGES.length)
+                  }
+                  className="absolute right-1 sm:right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              </>
+            )}
+          </div>
+
+          <div
+            className="rounded-xl bg-white/12 px-3.5 py-2.5 text-center text-xs text-white/95 leading-relaxed"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {activeImg.caption}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
