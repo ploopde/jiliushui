@@ -111,10 +111,10 @@ export const SavingsGoalsModal: React.FC<SavingsGoalsModalProps> = ({
               <span>{goals.length} 个目标</span>
             </div>
             <div className="mt-1 text-2xl font-bold tabular-nums">
-              ¥{formatMoney(totalSaved, hideAmounts)}
+              {formatMoney(totalSaved, hideAmounts)}
               {totalTarget > 0 ? (
                 <span className="ml-2 text-xs font-normal text-white/75">
-                  / 目标 ¥{formatMoney(totalTarget, hideAmounts)}
+                  / 目标 {formatMoney(totalTarget, hideAmounts)}
                 </span>
               ) : null}
             </div>
@@ -213,7 +213,7 @@ export const SavingsGoalsModal: React.FC<SavingsGoalsModalProps> = ({
                       )}
                     </div>
                     <p className="mt-0.5 text-[11px] text-[#667870] tabular-nums">
-                      已攒 ¥{formatMoney(g.currentAmount, hideAmounts)} / ¥{formatMoney(g.targetAmount, hideAmounts)}（
+                      已攒 {formatMoney(g.currentAmount, hideAmounts)} / {formatMoney(g.targetAmount, hideAmounts)}（
                       {prog.percent}%）
                     </p>
                   </div>
@@ -259,9 +259,9 @@ export const SavingsGoalsModal: React.FC<SavingsGoalsModalProps> = ({
 
                 {!prog.completed && (
                   <p className="text-[11px] text-[#5B6E65] tabular-nums">
-                    还差 ¥{formatMoney(prog.remaining, hideAmounts)}
+                    还差 {formatMoney(prog.remaining, hideAmounts)}
                     {prog.monthlySuggested !== null && prog.monthsLeft !== null
-                      ? ` · 距 ${g.targetDate} 还有 ${prog.monthsLeft} 个月，建议每月存 ¥${formatMoney(
+                      ? ` · 距 ${g.targetDate} 还有 ${prog.monthsLeft} 个月，建议每月存 ${formatMoney(
                           prog.monthlySuggested,
                           hideAmounts
                         )}`

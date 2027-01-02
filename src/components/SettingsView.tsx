@@ -1402,7 +1402,7 @@ export function SettingsView({
                 <span className="font-medium text-[#1A2B23]">{cat}</span>
                 <div className="flex items-center gap-2">
                   <span className="tabular-nums font-semibold text-[#146546]">
-                    每月 ¥{formatMoney(Number(limit), settings.hideAmounts)}
+                    每月 {formatMoney(Number(limit), settings.hideAmounts)}
                   </span>
                   <button
                     type="button"

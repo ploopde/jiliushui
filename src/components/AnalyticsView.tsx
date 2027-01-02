@@ -987,7 +987,7 @@ export function AnalyticsView({
             <h2 className="text-sm font-bold text-[#7C4408]">本期大额异常单笔提醒</h2>
           </div>
           <p className="text-[11px] text-[#8F5B10] mb-2">
-            以下支出明显高于本期单笔均值（¥{formatMoney(stats.avgExpense, settings.hideAmounts)}）
+            以下支出明显高于本期单笔均值（{formatMoney(stats.avgExpense, settings.hideAmounts)}）
           </p>
           <div className="space-y-2">
             {stats.anomalies.map((item) => (
