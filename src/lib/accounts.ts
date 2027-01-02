@@ -125,10 +125,20 @@ export function saveAccounts(accounts: AccountRecord[]): void {
   }
 }
 
+export interface AccountMatchedTransaction {
+  transaction: TransactionRecord;
+  signedDelta: number;
+}
+
 export function estimateAccountBalance(
   account: AccountRecord,
   transactions: TransactionRecord[]
-): { estimated: number; delta: number; matchedCount: number } {
+): {
+  estimated: number;
+  delta: number;
+  matchedCount: number;
+  matchedTransactions: AccountMatchedTransaction[];
+} {
   const kwList = (account.matchKeyword || '')
     .split(/[,，、\s]+/)
     .map((s) => s.trim().toLowerCase())
@@ -137,17 +147,22 @@ export function estimateAccountBalance(
   const useAllHistory = account.calcMode === 'all_history' || !account.snapshotDate;
   let delta = 0;
   let matchedCount = 0;
+  const matchedTransactions: AccountMatchedTransaction[] = [];
 
   for (const t of transactions) {
     if (!useAllHistory && account.snapshotDate && t.date <= account.snapshotDate) continue;
 
     if (t.type === 'transfer') {
       if (t.fromAccountId === account.id) {
+        const sd = account.kind === 'asset' ? -t.amount : t.amount;
         matchedCount++;
-        delta += account.kind === 'asset' ? -t.amount : t.amount;
+        delta += sd;
+        matchedTransactions.push({ transaction: t, signedDelta: sd });
       } else if (t.toAccountId === account.id) {
+        const sd = account.kind === 'asset' ? t.amount : -t.amount;
         matchedCount++;
-        delta += account.kind === 'asset' ? t.amount : -t.amount;
+        delta += sd;
+        matchedTransactions.push({ transaction: t, signedDelta: sd });
       }
       continue;
     }
@@ -175,19 +190,35 @@ export function estimateAccountBalance(
     }
 
     if (!matched) continue;
+    const sd =
+      account.kind === 'asset'
+        ? t.type === 'income'
+          ? t.amount
+          : -t.amount
+        : // Liability: expense increases debt, income/repayment decreases debt
+          t.type === 'expense'
+          ? t.amount
+          : -t.amount;
     matchedCount++;
-    if (account.kind === 'asset') {
-      delta += t.type === 'income' ? t.amount : -t.amount;
-    } else {
-      // Liability: expense increases debt, income/repayment decreases debt
-      delta += t.type === 'expense' ? t.amount : -t.amount;
-    }
+    delta += sd;
+    matchedTransactions.push({ transaction: t, signedDelta: sd });
   }
+
+  matchedTransactions.sort((a, b) =>
+    a.transaction.date < b.transaction.date
+      ? 1
+      : a.transaction.date > b.transaction.date
+        ? -1
+        : a.transaction.id < b.transaction.id
+          ? 1
+          : -1
+  );
 
   return {
     estimated: Math.round((account.snapshotBalance + delta) * 100) / 100,
     delta: Math.round(delta * 100) / 100,
     matchedCount,
+    matchedTransactions,
   };
 }
 

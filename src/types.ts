@@ -45,6 +45,7 @@ export interface HouseholdSettings {
   appLockMode?: AppLockMode; // 默认 'off'（直接可用，照顾长辈免记密码）
   appLockPinHash?: string;
   appLockHint?: string;
+  appLockRecoveryHash?: string; // 仅存安全恢复码的 SHA-256 哈希，不存明文
   notifyQuickJump?: boolean; // 抓到账单后弹一条通知提醒快速打开核对
 }
 

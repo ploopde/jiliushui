@@ -25,7 +25,8 @@ import {
   calculateNetWorth,
   createPresetAccounts,
 } from '../lib/accounts';
-import { formatMoney, todayIso } from '../lib/format';
+import { formatMoney, formatShortDate, todayIso } from '../lib/format';
+import { extractCounterpartyFromNote } from '../lib/counterpartyMemory';
 
 interface AccountsModalProps {
   open: boolean;
@@ -56,6 +57,7 @@ export const AccountsModal: React.FC<AccountsModalProps> = ({
   onChangeAccounts,
   onToast,
 }) => {
+  const [viewingId, setViewingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [name, setName] = useState('');
@@ -89,13 +91,29 @@ export const AccountsModal: React.FC<AccountsModalProps> = ({
   }, [transactions]);
 
   useEffect(() => {
-    if (formOpen && scrollBodyRef.current) {
+    if (!open) {
+      setViewingId(null);
+      setFormOpen(false);
+      setEditingId(null);
+      setConfirmDeleteId(null);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if ((formOpen || viewingId) && scrollBodyRef.current) {
       scrollBodyRef.current.scrollTo({ top: 0, behavior: 'auto' });
+    }
+    if (formOpen) {
       window.setTimeout(() => {
         balanceInputRef.current?.focus();
       }, 60);
     }
-  }, [formOpen, editingId]);
+  }, [formOpen, editingId, viewingId]);
+
+  const viewingRow = useMemo(
+    () => (viewingId ? summary.rows.find((r) => r.account.id === viewingId) || null : null),
+    [viewingId, summary.rows]
+  );
 
   if (!open) return null;
 
@@ -120,6 +138,13 @@ export const AccountsModal: React.FC<AccountsModalProps> = ({
     setSnapshotDate('');
     setNote('');
     setFormOpen(false);
+  };
+
+  const openDetail = (acc: AccountRecord) => {
+    setFormOpen(false);
+    setEditingId(null);
+    setConfirmDeleteId(null);
+    setViewingId(acc.id);
   };
 
   const openEdit = (acc: AccountRecord) => {
@@ -227,6 +252,7 @@ export const AccountsModal: React.FC<AccountsModalProps> = ({
   const handleDelete = (id: string) => {
     onChangeAccounts(accounts.filter((a) => a.id !== id));
     setConfirmDeleteId(null);
+    if (viewingId === id) setViewingId(null);
     triggerBanner('已删除账户');
     onToast('已删除账户');
   };
@@ -243,11 +269,11 @@ export const AccountsModal: React.FC<AccountsModalProps> = ({
         key={account.id}
         role="button"
         tabIndex={0}
-        onClick={() => openEdit(account)}
+        onClick={() => openDetail(account)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            openEdit(account);
+            openDetail(account);
           }
         }}
         className={`w-full text-left rounded-2xl border px-3.5 py-3 shadow-xs transition-all active:scale-[0.985] cursor-pointer ${
@@ -361,10 +387,13 @@ export const AccountsModal: React.FC<AccountsModalProps> = ({
       >
         <div className="flex items-center justify-between border-b border-[#DCE5E0] bg-white px-5 py-3.5 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            {formOpen && (
+            {(formOpen || viewingRow) && (
               <button
                 type="button"
-                onClick={resetForm}
+                onClick={() => {
+                  if (formOpen) resetForm();
+                  else setViewingId(null);
+                }}
                 className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#EFF4F1] text-[#1A2B23] hover:bg-[#E1EAE5] cursor-pointer shrink-0"
                 aria-label="返回"
               >
@@ -373,10 +402,18 @@ export const AccountsModal: React.FC<AccountsModalProps> = ({
             )}
             <div className="min-w-0">
               <h2 className="text-[16px] font-bold text-[#1A2B23] truncate">
-                {formOpen ? (editingId ? '修改账户' : '添加账户') : '家底账户与净资产'}
+                {formOpen
+                  ? editingId
+                    ? '修改账户'
+                    : '添加账户'
+                  : viewingRow
+                    ? '账户详情'
+                    : '家底账户与净资产'}
               </h2>
               <p className="text-[11px] text-[#667870] truncate">
-                自动结合流水推算当前余额
+                {viewingRow && !formOpen
+                  ? '查看当前余额构成与关联流水，如需调整可点下方修改'
+                  : '自动结合流水推算当前余额'}
               </p>
             </div>
           </div>
@@ -546,6 +583,161 @@ export const AccountsModal: React.FC<AccountsModalProps> = ({
                 </button>
               </div>
             </form>
+          ) : viewingRow ? (
+            <div className="space-y-3.5">
+              {(() => {
+                const { account, estimated, delta, matchedCount, matchedTransactions } = viewingRow;
+                const isLiability = account.kind === 'liability';
+                const isAllHistory = account.calcMode === 'all_history' || !account.snapshotDate;
+                return (
+                  <>
+                    <div
+                      className={`rounded-2xl border p-4 text-white shadow-sm ${
+                        isLiability
+                          ? 'border-[#B93022] bg-gradient-to-br from-[#C83B2C] to-[#9E2A1E]'
+                          : 'border-[#145D44] bg-gradient-to-br from-[#157B59] to-[#0F5B42]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-white/95 shrink-0">
+                            {GROUP_ICONS[account.group] || GROUP_ICONS.other}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-[15px] font-bold truncate">{account.name}</p>
+                            <p className="text-[11px] text-white/80 truncate">
+                              {ACCOUNT_GROUP_LABELS[account.group]} · {isLiability ? '负债' : '资产'}
+                              {account.cardTail ? ` · 尾号${account.cardTail}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-3 text-[28px] font-bold tracking-tight tabular-nums">
+                        {formatMoney(estimated)}
+                      </div>
+
+                      <div className="mt-3 grid grid-cols-2 gap-3 border-t border-white/15 pt-2.5 text-[12px]">
+                        <div>
+                          <div className="text-white/75">
+                            {isAllHistory ? '初始底金' : `${account.snapshotDate} 基准`}
+                          </div>
+                          <div className="mt-0.5 font-semibold tabular-nums">
+                            {formatMoney(account.snapshotBalance)}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-white/75">流水变动（{matchedCount} 笔）</div>
+                          <div className="mt-0.5 font-semibold tabular-nums">
+                            {delta >= 0 ? '+' : '-'}
+                            {formatMoney(Math.abs(delta))}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl border border-[#CBD8D1] bg-white divide-y divide-[#EEF2EF] text-xs">
+                      <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                        <span className="text-[#5E7067] shrink-0">流水统计方式</span>
+                        <span className="font-medium text-[#1A2B23] text-right">
+                          {isAllHistory ? '汇总全部历史流水' : `从 ${account.snapshotDate} 后起算`}
+                        </span>
+                      </div>
+                      <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                        <span className="text-[#5E7067] shrink-0">匹配关键词</span>
+                        <span className="font-medium text-[#1A2B23] text-right break-all">
+                          {account.matchKeyword || '未设置（仅按来源或手动关联）'}
+                        </span>
+                      </div>
+                      {account.note ? (
+                        <div className="px-4 py-2.5 flex items-start justify-between gap-3">
+                          <span className="text-[#5E7067] shrink-0">备注说明</span>
+                          <span className="font-medium text-[#1A2B23] text-right leading-relaxed">
+                            {account.note}
+                          </span>
+                        </div>
+                      ) : null}
+                    </div>
+
+                    <div className="rounded-2xl border border-[#CBD8D1] bg-white overflow-hidden">
+                      <div className="px-4 py-2.5 bg-[#F4F8F5] border-b border-[#E3EBE6] flex items-center justify-between">
+                        <span className="text-xs font-semibold text-[#1A2B23]">
+                          计入此账户的流水明细（{matchedTransactions.length} 笔）
+                        </span>
+                      </div>
+                      {matchedTransactions.length === 0 ? (
+                        <div className="px-4 py-5 text-center text-xs text-[#64756D]">
+                          暂未匹配到关联流水。可点击下方“修改账户”补充匹配关键词或卡尾号。
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-[#EEF2EF] max-h-[240px] overflow-y-auto">
+                          {matchedTransactions.slice(0, 60).map(({ transaction: tx, signedDelta }) => {
+                            const cp = extractCounterpartyFromNote(tx.note);
+                            const sub = [formatShortDate(tx.date, true), cp || tx.note]
+                              .filter(Boolean)
+                              .join(' · ');
+                            const positive = signedDelta >= 0;
+                            return (
+                              <div key={tx.id} className="px-4 py-2.5 flex items-center justify-between gap-3">
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-[13px] font-medium text-[#1A2B23] truncate">
+                                    {tx.title || tx.category}
+                                  </p>
+                                  <p className="text-[11px] text-[#64756D] truncate mt-0.5">{sub}</p>
+                                </div>
+                                <span
+                                  className={`text-[13px] font-bold tabular-nums shrink-0 ${
+                                    isLiability
+                                      ? positive
+                                        ? 'text-[#D93829]'
+                                        : 'text-[#15805D]'
+                                      : positive
+                                        ? 'text-[#15805D]'
+                                        : 'text-[#1A2B23]'
+                                  }`}
+                                >
+                                  {positive ? '+' : '-'}
+                                  {formatMoney(Math.abs(signedDelta))}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(account)}
+                        className="flex-1 min-h-[42px] rounded-xl bg-[#15805D] text-white text-[13px] font-semibold flex items-center justify-center gap-1.5 hover:bg-[#116A4C] cursor-pointer"
+                      >
+                        <Pencil className="h-4 w-4" />
+                        修改这个账户
+                      </button>
+                      {confirmDeleteId === account.id ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(account.id)}
+                          className="min-h-[42px] px-3.5 rounded-xl bg-[#D93829] text-white text-xs font-semibold cursor-pointer shrink-0"
+                        >
+                          确定删除
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(account.id)}
+                          className="min-h-[42px] px-3.5 rounded-xl border border-[#E5B8B4] bg-[#FDF1F0] text-[#D93829] text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          删除
+                        </button>
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
           ) : (
             <>
               <div className="rounded-2xl border border-[#145D44] bg-gradient-to-br from-[#157B59] to-[#0F5B42] p-4 text-white shadow-sm">

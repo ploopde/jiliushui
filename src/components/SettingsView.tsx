@@ -2,12 +2,15 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   BellRing,
   Brain,
+  Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Download,
   Eye,
   Fingerprint,
   Info,
+  KeyRound,
   Lock,
   LogOut,
   Plus,
@@ -59,7 +62,9 @@ import {
 } from '../lib/counterpartyMemory';
 import {
   clearBiometricRegistration,
+  generateRecoveryCode,
   hashAppPin,
+  hashRecoveryCode,
   hasRegisteredBiometric,
   isPlatformBiometricSupported,
   registerBiometricUnlock,
@@ -182,6 +187,8 @@ export function SettingsView({
   const [lockPin, setLockPin] = useState('');
   const [lockPinConfirm, setLockPinConfirm] = useState('');
   const [lockHint, setLockHint] = useState(settings.appLockHint || '');
+  const [latestRecoveryCode, setLatestRecoveryCode] = useState('');
+  const [copiedRecoveryCode, setCopiedRecoveryCode] = useState(false);
   const [bioSupported, setBioSupported] = useState(false);
   const [bioRegistered, setBioRegistered] = useState(() => hasRegisteredBiometric());
   React.useEffect(() => {
@@ -300,10 +307,12 @@ export function SettingsView({
       setBioRegistered(false);
       setLockPin('');
       setLockPinConfirm('');
+      setLatestRecoveryCode('');
       await onUpdateSettings({
         appLockMode: 'off',
         appLockPinHash: '',
         appLockHint: '',
+        appLockRecoveryHash: '',
       });
       flash('已设为直接进入（免密码，方便长辈使用）');
       return;
@@ -325,6 +334,15 @@ export function SettingsView({
     }
 
     const pinHash = cleanPin ? await hashAppPin(cleanPin) : settings.appLockPinHash || '';
+    let recoveryHash = settings.appLockRecoveryHash || '';
+    let issuedCode = '';
+    if (cleanPin.length > 0 || !recoveryHash) {
+      issuedCode = generateRecoveryCode();
+      recoveryHash = await hashRecoveryCode(issuedCode);
+      setCopiedRecoveryCode(false);
+      setLatestRecoveryCode(issuedCode);
+    }
+
     if (nextMode === 'biometric') {
       if (!bioSupported) {
         flash('当前设备暂不支持网页指纹接口，已为你开启 4 位数字密码锁');
@@ -332,6 +350,7 @@ export function SettingsView({
           appLockMode: 'pin',
           appLockPinHash: pinHash,
           appLockHint: lockHint.trim().slice(0, 30),
+          appLockRecoveryHash: recoveryHash,
         });
         setLockDraftMode('pin');
         setLockPin('');
@@ -347,6 +366,7 @@ export function SettingsView({
             appLockMode: 'pin',
             appLockPinHash: pinHash,
             appLockHint: lockHint.trim().slice(0, 30),
+            appLockRecoveryHash: recoveryHash,
           });
           setLockDraftMode('pin');
           setLockPin('');
@@ -359,10 +379,26 @@ export function SettingsView({
       appLockMode: nextMode,
       appLockPinHash: pinHash,
       appLockHint: lockHint.trim().slice(0, 30),
+      appLockRecoveryHash: recoveryHash,
     });
     setLockPin('');
     setLockPinConfirm('');
-    flash(nextMode === 'biometric' ? '已开启指纹 + 密码备用锁' : '已开启 4 位数字密码锁');
+    flash(
+      issuedCode
+        ? '已保存密码锁并生成安全恢复码，请务必抄写保存'
+        : nextMode === 'biometric'
+          ? '已开启指纹 + 密码备用锁'
+          : '已开启 4 位数字密码锁'
+    );
+  };
+
+  const handleRegenerateRecoveryCode = async () => {
+    const code = generateRecoveryCode();
+    const recHash = await hashRecoveryCode(code);
+    setCopiedRecoveryCode(false);
+    setLatestRecoveryCode(code);
+    await onUpdateSettings({ appLockRecoveryHash: recHash });
+    flash('已生成新的安全恢复码，请立即抄写或截图保存');
   };
 
   const handleSaveCategoryBudget = async () => {
@@ -1286,7 +1322,7 @@ export function SettingsView({
                     : bioSupported
                       ? '点击保存后会弹出系统指纹/面容登记'
                       : '当前环境不支持指纹，将自动使用 4 位密码'
-                  : '忘记密码时可看提示，或安全关闭应用锁且保留全部账目'}
+                  : '忘记密码时可看提示，或凭「安全恢复码」重设；单机版绝不跳过密码泄露账本'}
               </span>
               <button
                 type="button"
@@ -1298,19 +1334,76 @@ export function SettingsView({
             </div>
           </div>
         )}
-        {lockActive && onLockNow && (
+
+        {latestRecoveryCode && (
+          <div className="rounded-xl border border-[#E5C890] bg-[#FFF9ED] p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#8A4D16] inline-flex items-center gap-1">
+                <KeyRound className="w-3.5 h-3.5" />
+                请务必抄写或截图你的「安全恢复码」
+              </span>
+              <button
+                type="button"
+                onClick={() => setLatestRecoveryCode('')}
+                className="text-[11px] font-medium text-[#7C4408] underline cursor-pointer"
+              >
+                我已记好
+              </button>
+            </div>
+            <p className="text-[11px] text-[#7C4408] leading-relaxed">
+              单机软件忘了密码时，任何人都无法替你绕过密码。只有凭这串恢复码，才能在不丢账本的情况下重设密码（关闭后本页不再明文显示）。
+            </p>
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E4D1A7] bg-white px-3 py-2">
+              <span className="font-mono text-sm font-bold tracking-wider text-[#16211C] select-all">
+                {latestRecoveryCode}
+              </span>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(latestRecoveryCode);
+                    setCopiedRecoveryCode(true);
+                    flash('已复制安全恢复码');
+                  } catch {
+                    flash('请手动抄写或截图保存');
+                  }
+                }}
+                className="shrink-0 inline-flex items-center gap-1 rounded-md bg-[#EAF3EF] px-2.5 py-1 text-[11px] font-semibold text-[#146546] cursor-pointer"
+              >
+                {copiedRecoveryCode ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                {copiedRecoveryCode ? '已复制' : '复制'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {lockActive && (
           <div className="pt-2 border-t border-[#E4EAE4] flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] text-[#52665D]">
-              切到桌面、切换其他应用或锁屏后，再回来会自动要求解锁
+              {settings.appLockRecoveryHash
+                ? '已绑定安全恢复码（忘了密码时可用恢复码重设，不丢账本）'
+                : '尚未生成安全恢复码，建议现在生成一份抄好备用'}
             </span>
-            <button
-              type="button"
-              onClick={onLockNow}
-              className="min-h-[36px] px-4 rounded-xl bg-[#14533E] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-            >
-              <Lock className="w-3.5 h-3.5" />
-              立即锁定试一下
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleRegenerateRecoveryCode}
+                className="min-h-[34px] px-3 rounded-xl border border-[#C6D8CE] bg-white text-[#14533E] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                {settings.appLockRecoveryHash ? '重生成恢复码' : '生成安全恢复码'}
+              </button>
+              {onLockNow && (
+                <button
+                  type="button"
+                  onClick={onLockNow}
+                  className="min-h-[34px] px-3.5 rounded-xl bg-[#14533E] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  立即锁定
+                </button>
+              )}
+            </div>
           </div>
         )}
       </section>
@@ -1336,12 +1429,12 @@ export function SettingsView({
         </button>
       </section>
 
-      {/* Exit to Login Screen */}
+      {/* Exit to Desktop */}
       <section className="card-elevated rounded-2xl p-5 flex items-center justify-between gap-4">
         <div>
-          <p className="text-sm font-semibold text-[#17201C]">退出当前登录</p>
+          <p className="text-sm font-semibold text-[#17201C]">退出软件</p>
           <p className="text-xs text-[#5D6963] mt-0.5">
-            退出后回到登录界面；重新进入时需按当前设置输密码，或选择免密/密码登录
+            点退出将直接退回手机桌面；下次从桌面打开时，将按当前设置免密或凭密码进入
           </p>
         </div>
         <button
@@ -1350,7 +1443,7 @@ export function SettingsView({
           className="min-h-[36px] px-4 rounded-lg border border-[#E5B8B4] bg-[#FDF1F0] text-xs font-semibold text-[#B42318] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
         >
           <LogOut className="w-3.5 h-3.5" />
-          退出登录
+          退出
         </button>
       </section>
         </div>

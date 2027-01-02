@@ -79,7 +79,11 @@ import { AccountsModal } from './components/AccountsModal';
 import { QuickVoiceModal } from './components/QuickVoiceModal';
 import { AppLockGate } from './components/AppLockGate';
 import { SavingsGoalsModal } from './components/SavingsGoalsModal';
-import { shouldRequireUnlockOnOpen } from './lib/appLock';
+import {
+  clearBiometricRegistration,
+  shouldRequireUnlockOnOpen,
+  wipeAllLocalLedgerStorage,
+} from './lib/appLock';
 import { loadSavingsGoals, saveSavingsGoals, SavingsGoal } from './lib/savingsGoals';
 import {
   AAGroup,
@@ -110,6 +114,7 @@ import { VoiceParsedResult } from './lib/voiceParser';
 import { APP_VERSION } from './version';
 import {
   consumePendingShortcut,
+  exitAndroidToDesktop,
   isNativeAndroid,
   loadAutoCapturePrefs,
   pullNativeCapturedEvents,
@@ -738,6 +743,7 @@ function LedgerApp() {
         appLockMode: lockConfig.mode,
         appLockPinHash: lockConfig.pinHash,
         appLockHint: lockConfig.hint,
+        appLockRecoveryHash: lockConfig.recoveryHash,
       };
       saveLocalDb(localDb);
       lockInitCheckedRef.current = true;
@@ -772,14 +778,73 @@ function LedgerApp() {
       } catch {
         // ignore
       }
+      const minimized = await exitAndroidToDesktop();
       setLoggedOut(true);
       setUnlocked(false);
+      if (!minimized) {
+        showToast('已退出登录');
+      }
       return;
     }
     await signOutUser();
     setAppMode(null);
     setSavedAppMode(null);
     setTab('home');
+  };
+
+  const handleResetLockViaRecovery = async (next: {
+    mode: 'off' | 'pin';
+    pinHash?: string;
+    hint?: string;
+    recoveryHash?: string;
+  }) => {
+    if (next.mode === 'off') {
+      clearBiometricRegistration();
+      await handleUpdateSettings({
+        appLockMode: 'off',
+        appLockPinHash: '',
+        appLockHint: '',
+        appLockRecoveryHash: '',
+      });
+      clearLoggedOutState();
+      showToast('已通过恢复码关闭密码锁，全部账目已完整保留');
+      return;
+    }
+    await handleUpdateSettings({
+      appLockMode: 'pin',
+      appLockPinHash: next.pinHash || '',
+      appLockHint: next.hint || '',
+      appLockRecoveryHash: next.recoveryHash || '',
+    });
+    clearLoggedOutState();
+    showToast('已重设 4 位密码并保留全部账目');
+  };
+
+  const handleWipeResetAll = async () => {
+    wipeAllLocalLedgerStorage();
+    clearBiometricRegistration();
+    autoRecurringDoneRef.current = false;
+    lockInitCheckedRef.current = false;
+    setDetailTx(null);
+    setSheetOpen(false);
+    setVoiceOpen(false);
+    setAccountsOpen(false);
+    setGoalsOpen(false);
+    setTransactions([]);
+    setPendingItems([]);
+    setRecurring([]);
+    setSummaries([]);
+    setAAGroups([]);
+    setAccounts([]);
+    setSavingsGoals([]);
+    setSettings(null);
+    setLoggedOut(false);
+    setUnlocked(false);
+    setHasUnlockedOnce(false);
+    setTab('home');
+    setAppMode(null);
+    setSavedAppMode(null);
+    showToast('已清空本机全部账目，软件已恢复初始状态');
   };
 
   const handleUpdateSettings = async (patch: Partial<HouseholdSettings>) => {
@@ -1641,23 +1706,22 @@ function LedgerApp() {
         mode={settings.appLockMode || 'off'}
         pinHash={settings.appLockPinHash}
         hint={settings.appLockHint}
+        recoveryHash={settings.appLockRecoveryHash}
         householdName={settings.householdName}
         isLoggedOut={loggedOut}
         onUnlock={clearLoggedOutState}
-        onEnablePinAndUnlock={async (pinHash, hint) => {
+        onEnablePinAndUnlock={async (pinHash, hint, recoveryHash) => {
           await handleUpdateSettings({
             appLockMode: 'pin',
             appLockPinHash: pinHash,
             appLockHint: hint,
+            appLockRecoveryHash: recoveryHash,
           });
           clearLoggedOutState();
           showToast('已启用 4 位数字密码锁');
         }}
-        onDisableLockAfterForgot={() => {
-          handleUpdateSettings({ appLockMode: 'off', appLockPinHash: '', appLockHint: '' });
-          clearLoggedOutState();
-          showToast('已改为免密直接进入，全部账目已完整保留');
-        }}
+        onResetLockViaRecovery={handleResetLockViaRecovery}
+        onWipeResetAll={localMode ? handleWipeResetAll : undefined}
       />
     );
   }
@@ -1757,6 +1821,7 @@ function LedgerApp() {
                 setTab('settings');
               }}
               onLockNow={handleLockNow}
+              onSignOut={handleSignOut}
               onOpenFeatureIntro={() => setShowWelcomeIntro(true)}
               onQuickCamera={() => {
                 setPendingAutoLaunch('camera');
@@ -2019,23 +2084,22 @@ function LedgerApp() {
             mode={settings.appLockMode || 'off'}
             pinHash={settings.appLockPinHash}
             hint={settings.appLockHint}
+            recoveryHash={settings.appLockRecoveryHash}
             householdName={settings.householdName}
             isLoggedOut={loggedOut}
             onUnlock={clearLoggedOutState}
-            onEnablePinAndUnlock={async (pinHash, hint) => {
+            onEnablePinAndUnlock={async (pinHash, hint, recoveryHash) => {
               await handleUpdateSettings({
                 appLockMode: 'pin',
                 appLockPinHash: pinHash,
                 appLockHint: hint,
+                appLockRecoveryHash: recoveryHash,
               });
               clearLoggedOutState();
               showToast('已启用 4 位数字密码锁');
             }}
-            onDisableLockAfterForgot={() => {
-              handleUpdateSettings({ appLockMode: 'off', appLockPinHash: '', appLockHint: '' });
-              clearLoggedOutState();
-              showToast('已改为免密直接进入，全部账目已完整保留');
-            }}
+            onResetLockViaRecovery={handleResetLockViaRecovery}
+            onWipeResetAll={localMode ? handleWipeResetAll : undefined}
           />
         )}
       </div>

@@ -3,12 +3,10 @@ import { AppLockMode } from '../types';
 const BIO_CRED_KEY = 'jialiushui_bio_cred_v1';
 const PIN_SALT = 'jialiushui_offline_pin_v1_salt';
 
-/**
- * Deterministic offline PIN hash (SHA-256 via Web Crypto when available,
- * with a simple salted FNV-1a fallback for non-secure preview contexts).
- */
-export async function hashAppPin(pin: string): Promise<string> {
-  const input = `${PIN_SALT}:${pin.trim()}`;
+const RECOVERY_SALT = 'jialiushui_offline_recovery_v1_salt';
+const RECOVERY_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+async function sha256OrFallback(input: string): Promise<string> {
   try {
     if (typeof crypto !== 'undefined' && crypto.subtle) {
       const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
@@ -31,9 +29,48 @@ export async function hashAppPin(pin: string): Promise<string> {
   return `fb_${(h1 >>> 0).toString(16)}_${(h2 >>> 0).toString(16)}`;
 }
 
+/**
+ * Deterministic offline PIN hash (SHA-256 via Web Crypto when available,
+ * with a simple salted FNV-1a fallback for non-secure preview contexts).
+ */
+export async function hashAppPin(pin: string): Promise<string> {
+  return sha256OrFallback(`${PIN_SALT}:${pin.trim()}`);
+}
+
 export async function verifyAppPin(pin: string, expectedHash?: string): Promise<boolean> {
-  if (!expectedHash) return true;
+  if (!expectedHash) return false;
   const computed = await hashAppPin(pin);
+  return computed === expectedHash;
+}
+
+export function generateRecoveryCode(): string {
+  const bytes = new Uint8Array(8);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 8; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  let chars = '';
+  for (let i = 0; i < 8; i++) {
+    chars += RECOVERY_ALPHABET[bytes[i] % RECOVERY_ALPHABET.length];
+  }
+  return `JLS-${chars.slice(0, 4)}-${chars.slice(4, 8)}`;
+}
+
+export function normalizeRecoveryCode(code: string): string {
+  return (code || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+}
+
+export async function hashRecoveryCode(code: string): Promise<string> {
+  const norm = normalizeRecoveryCode(code);
+  return sha256OrFallback(`${RECOVERY_SALT}:${norm}`);
+}
+
+export async function verifyRecoveryCode(input: string, expectedHash?: string): Promise<boolean> {
+  if (!expectedHash) return false;
+  const norm = normalizeRecoveryCode(input);
+  if (norm.length < 6) return false;
+  const computed = await hashRecoveryCode(norm);
   return computed === expectedHash;
 }
 
@@ -130,6 +167,23 @@ export async function verifyBiometricUnlock(): Promise<boolean> {
 export function clearBiometricRegistration(): void {
   try {
     localStorage.removeItem(BIO_CRED_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function wipeAllLocalLedgerStorage(): void {
+  try {
+    const toRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('jialiushui_')) {
+        toRemove.push(k);
+      }
+    }
+    for (const k of toRemove) {
+      localStorage.removeItem(k);
+    }
   } catch {
     // ignore
   }

@@ -76,6 +76,7 @@ interface AutoCapturePluginInterface {
   recognizeTextFromImage(options: { base64: string }): Promise<{ text: string; lines: string[] }>;
   updateWidgetData(options: { monthLabel: string; expense: number; budget: number; net: number }): Promise<void>;
   setNotifyQuickJump(options: { enabled: boolean }): Promise<void>;
+  exitToDesktop(): Promise<void>;
 }
 
 const NativeAutoCapture = registerPlugin<AutoCapturePluginInterface>('AutoCapture');
@@ -349,5 +350,15 @@ export async function setAndroidNotifyQuickJump(enabled: boolean): Promise<void>
     await NativeAutoCapture.setNotifyQuickJump({ enabled });
   } catch {
     // ignore on older APK builds
+  }
+}
+
+export async function exitAndroidToDesktop(): Promise<boolean> {
+  if (!isNativeAndroid()) return false;
+  try {
+    await NativeAutoCapture.exitToDesktop();
+    return true;
+  } catch {
+    return false;
   }
 }

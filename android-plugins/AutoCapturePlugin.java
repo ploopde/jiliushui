@@ -254,6 +254,19 @@ public class AutoCapturePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void exitToDesktop(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity != null) {
+            activity.runOnUiThread(() -> {
+                activity.moveTaskToBack(true);
+                call.resolve();
+            });
+        } else {
+            call.resolve();
+        }
+    }
+
+    @PluginMethod
     public void requestSmsPermission(PluginCall call) {
         if (getPermissionState("sms") == PermissionState.GRANTED) {
             JSObject ret = new JSObject();

@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.8.4';
-export const APP_VERSION_CODE = 10804;
-export const APP_SEMVER = '1.8.4';
+export const APP_VERSION = 'v1.8.5';
+export const APP_VERSION_CODE = 10805;
+export const APP_SEMVER = '1.8.5';
 export const APP_BUILD_DATE = '2027-01-01';
 
 export interface VersionEntry {
@@ -11,6 +11,16 @@ export interface VersionEntry {
 }
 
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.8.5',
+    date: '2027-01-01',
+    title: '真退出回手机桌面与首页退出按钮、严密密码隐私与安全恢复码、家底账户先看详情再修改',
+    notes: [
+      '真“退出”回桌面 + 首页顶部“退出”按钮：在首页右上角和“我的”页面点“退出”，手机端直接退回桌面（不影响后台抓账监听）；下次从桌面图标打开时进入柔和森系磨砂登录页（免密用户永远免密点一下直进，设密用户必须验证）',
+      '彻底堵住密码隐私漏洞并加入单机“安全恢复码”：移除“忘记密码直接免密进入”的后门，设了密码就绝对严密保护私密账本；首次设密码时同步生成一次性“安全恢复码”供抄写/复制保存，忘密码时凭恢复码可在不丢账本的前提下重设密码；若既忘密码又没留恢复码，则仅允许输入“确认清空”清空本机重置软件，确保隐私绝不泄露',
+      '“家底账户”先看详情再修改：点击任意账户卡片先进入“账户详情”界面，看清初始底金、流水累计变动、匹配关键词、完整备注以及每一笔计入该账户的流水明细；需要调整时再点“修改这个账户”进入编辑页',
+    ],
+  },
   {
     version: 'v1.8.4',
     date: '2027-01-01',

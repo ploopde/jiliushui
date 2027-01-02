@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { ChevronLeft, Lock, ShieldCheck, Smartphone } from 'lucide-react';
+import { Check, Copy, ChevronLeft, KeyRound, Lock, ShieldCheck, Smartphone } from 'lucide-react';
 import { AppTab } from '../types';
-import { hashAppPin } from '../lib/appLock';
+import { generateRecoveryCode, hashAppPin, hashRecoveryCode } from '../lib/appLock';
 import { APP_VERSION } from '../version';
 import { FeatureIntroSection } from './FeatureIntroSection';
 import { HuaweiInstallModal, isHuaweiDevice } from './HuaweiInstallGuide';
@@ -10,6 +10,7 @@ export interface InitialLockConfig {
   mode: 'pin';
   pinHash: string;
   hint: string;
+  recoveryHash: string;
 }
 
 interface WelcomeScreenProps {
@@ -37,6 +38,9 @@ export function WelcomeScreen({
   const [pinConfirm, setPinConfirm] = useState('');
   const [pinHint, setPinHint] = useState('');
   const [pinErr, setPinErr] = useState('');
+  const [generatedRecovery, setGeneratedRecovery] = useState('');
+  const [pendingLockConfig, setPendingLockConfig] = useState<InitialLockConfig | null>(null);
+  const [copiedRecovery, setCopiedRecovery] = useState(false);
   const [showHuaweiGuide, setShowHuaweiGuide] = useState(false);
   const [guideToast, setGuideToast] = useState('');
   const huaweiDetected = isHuaweiDevice();
@@ -66,7 +70,27 @@ export function WelcomeScreen({
     }
     setPinErr('');
     const pinHash = await hashAppPin(pin);
-    onUseLocal({ mode: 'pin', pinHash, hint: pinHint.trim().slice(0, 30) });
+    const code = generateRecoveryCode();
+    const recoveryHash = await hashRecoveryCode(code);
+    setGeneratedRecovery(code);
+    setCopiedRecovery(false);
+    setPendingLockConfig({
+      mode: 'pin',
+      pinHash,
+      hint: pinHint.trim().slice(0, 30),
+      recoveryHash,
+    });
+  };
+
+  const handleCopyRecovery = async () => {
+    if (!generatedRecovery) return;
+    try {
+      await navigator.clipboard.writeText(generatedRecovery);
+      setCopiedRecovery(true);
+      flashGuideToast('已复制安全恢复码');
+    } catch {
+      flashGuideToast('请手动抄写或截图保存恢复码');
+    }
   };
 
   return (
@@ -159,7 +183,7 @@ export function WelcomeScreen({
                     <Lock className="w-4 h-4 shrink-0" />
                     设置 4 位密码进入（保护个人账本）
                   </button>
-                  {showPinSetup && (
+                  {showPinSetup && !pendingLockConfig && (
                     <div className="rounded-2xl border border-[#C2D6CB] bg-[#F5F9F6] p-3.5 space-y-2.5 text-left">
                       <p className="text-xs font-semibold text-[#14533E]">
                         设置启动密码（之后每次打开或退出重登都需要验证）
@@ -204,7 +228,38 @@ export function WelcomeScreen({
                         onClick={handleStartWithPin}
                         className="w-full min-h-[40px] rounded-xl bg-[#15805D] text-white text-xs font-semibold cursor-pointer"
                       >
-                        设好密码并进入账本
+                        下一步：生成安全恢复码
+                      </button>
+                    </div>
+                  )}
+                  {showPinSetup && pendingLockConfig && generatedRecovery && (
+                    <div className="rounded-2xl border border-[#E5C890] bg-[#FFF9ED] p-4 space-y-2.5 text-left">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-[#8A4D16]">
+                        <KeyRound className="w-4 h-4 shrink-0" />
+                        请立即抄写或截图你的「安全恢复码」
+                      </div>
+                      <p className="text-[11px] text-[#7C4408] leading-relaxed">
+                        本软件为纯单机保护隐私，忘了密码时任何人都无法跳过密码偷看账本。只有凭这串恢复码，才能在不丢账本的前提下重设密码（仅显示这一次）。
+                      </p>
+                      <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E4D1A7] bg-white px-3 py-2.5">
+                        <span className="font-mono text-sm font-bold tracking-wider text-[#16211C] select-all">
+                          {generatedRecovery}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleCopyRecovery}
+                          className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-[#EAF3EF] px-2.5 py-1 text-[11px] font-semibold text-[#146546] cursor-pointer"
+                        >
+                          {copiedRecovery ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                          {copiedRecovery ? '已复制' : '复制'}
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onUseLocal(pendingLockConfig)}
+                        className="w-full min-h-[42px] rounded-xl bg-[#15805D] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        我已妥善保存恢复码，进入账本
                       </button>
                     </div>
                   )}

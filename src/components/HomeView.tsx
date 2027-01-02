@@ -10,6 +10,7 @@ import {
   EyeOff,
   Image as ImageIcon,
   Lock,
+  LogOut,
   Mic,
   PieChart,
   Plus,
@@ -57,6 +58,7 @@ interface HomeViewProps {
   onOpenRecurring?: () => void;
   onOpenBackup?: () => void;
   onLockNow?: () => void;
+  onSignOut?: () => void;
   onOpenFeatureIntro: () => void;
   onQuickCamera: () => void;
   onQuickGallery: () => void;
@@ -97,6 +99,7 @@ export function HomeView({
   onOpenRecurring,
   onOpenBackup,
   onLockNow,
+  onSignOut,
   onOpenFeatureIntro,
   onQuickCamera,
   onQuickGallery,
@@ -223,17 +226,17 @@ export function HomeView({
       {/* Top Integrated Emerald Header Band */}
       <section className="hero-ledger-surface -mx-4 -mt-4 px-4 pt-2.5 pb-4 rounded-b-[24px] text-white">
         {/* Brand row */}
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1.5 min-w-0">
             <img
               src="/app-icon.png"
               alt="家流水"
               className="w-7 h-7 rounded-lg object-cover shrink-0 shadow-xs"
             />
-            <span className="text-lg font-bold tracking-tight text-white whitespace-nowrap">
+            <span className="text-[17px] font-bold tracking-tight text-white whitespace-nowrap">
               家流水
             </span>
-            <span className="text-[11px] text-white/70 tabular-nums whitespace-nowrap">
+            <span className="text-[10.5px] text-white/70 tabular-nums whitespace-nowrap">
               {APP_VERSION}
             </span>
           </div>
@@ -243,7 +246,7 @@ export function HomeView({
                 type="button"
                 onClick={onToggleHidePrivate}
                 title="一键隐藏/显示“个人自用”小金库账目"
-                className={`min-h-[30px] px-2 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[30px] px-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-0.5 transition-colors whitespace-nowrap cursor-pointer ${
                   settings.hidePrivateLedger
                     ? 'bg-white text-[#146546]'
                     : 'bg-white/14 text-white/95 hover:bg-white/22'
@@ -256,7 +259,7 @@ export function HomeView({
             <button
               type="button"
               onClick={onOpenFeatureIntro}
-              className="min-h-[34px] px-2 rounded-xl text-xs font-medium text-white/95 hover:bg-white/15 transition-colors whitespace-nowrap cursor-pointer"
+              className="min-h-[30px] px-1.5 rounded-lg text-[11px] font-medium text-white/95 hover:bg-white/15 transition-colors whitespace-nowrap cursor-pointer"
             >
               介绍
             </button>
@@ -266,19 +269,30 @@ export function HomeView({
                 onClick={onLockNow}
                 title="立即锁定软件"
                 aria-label="立即锁定软件"
-                className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-xl bg-white/14 text-white hover:bg-white/25 transition-colors cursor-pointer"
+                className="min-h-[30px] min-w-[30px] flex items-center justify-center rounded-lg bg-white/14 text-white hover:bg-white/25 transition-colors cursor-pointer"
               >
-                <Lock className="w-4 h-4" />
+                <Lock className="w-3.5 h-3.5" />
               </button>
             )}
             <button
               type="button"
               onClick={onToggleHideAmounts}
               aria-label={settings.hideAmounts ? '显示金额' : '隐藏金额'}
-              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-white/90 hover:bg-white/15 transition-colors cursor-pointer"
+              className="min-h-[30px] min-w-[30px] flex items-center justify-center rounded-lg text-white/90 hover:bg-white/15 transition-colors cursor-pointer"
             >
-              {settings.hideAmounts ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+              {settings.hideAmounts ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
+            {onSignOut && (
+              <button
+                type="button"
+                onClick={onSignOut}
+                title="退出软件回到桌面"
+                className="min-h-[30px] px-2 rounded-lg bg-white/14 text-white text-[11px] font-medium hover:bg-white/25 inline-flex items-center gap-0.5 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <LogOut className="w-3 h-3" />
+                退出
+              </button>
+            )}
           </div>
         </div>
 
